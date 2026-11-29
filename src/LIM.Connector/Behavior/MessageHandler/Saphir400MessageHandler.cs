@@ -1,6 +1,7 @@
 using LIM.Connector.Abstraction;
 using LIM.Connector.Configuration;
 using LIM.Connector.Core;
+using LIM.Connector.Models;
 using Microsoft.Extensions.Logging;
 
 namespace LIM.Connector.Behavior.MessageHandler;
