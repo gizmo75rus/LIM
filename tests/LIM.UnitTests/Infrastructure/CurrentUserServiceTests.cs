@@ -5,10 +5,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LIM.UnitTests.Infrastructure;
 
-public class CurrentUserServiceTests
+[Trait("Category", "Unit")]
+public sealed class CurrentUserServiceTests
 {
     [Fact]
-    public void GetUserId_FromJwt_ReturnsCorrectValue()
+    public void Properties_AuthenticatedJwt_ReturnClaimValues()
     {
         // Arrange
         var claims = new List<Claim>
@@ -31,7 +32,7 @@ public class CurrentUserServiceTests
             HttpContext = httpContext 
         };
         
-        var logger = new NullLogger<CurrentUserService>();
+        var logger = NullLogger<CurrentUserService>.Instance;
         var service = new CurrentUserService(httpContextAccessor, logger);
         
         // Assert
@@ -45,7 +46,7 @@ public class CurrentUserServiceTests
     }
     
     [Fact]
-    public void SystemUserService_ReturnsSystemUser()
+    public void Properties_SystemUser_ReturnSystemIdentity()
     {
         var service = new SystemUserService();
         

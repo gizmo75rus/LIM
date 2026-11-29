@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using LIM.Infrastructure.Data;
 using LIM.SharedKernel.Interfaces;
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LIM.UnitTests.Infrastructure.Data;
 
@@ -12,15 +12,13 @@ namespace LIM.UnitTests.Infrastructure.Data;
 /// Тестовый класс для EfRepository
 /// Использует InMemory Database — быстрые Unit-тесты
 /// </summary>
-public class EfRepositoryTests : IDisposable
+[Trait("Category", "Unit")]
+public sealed class EfRepositoryTests : IDisposable
 {
     private readonly TestAppDbContext _context;
     private readonly EfRepository _repository;
     private readonly Mock<ICurrentUserService> _currentUserServiceMock;
-    private readonly Mock<ILogger<TestAppDbContext>> _loggerContextMock;
-    private readonly Mock<ILogger<EfRepository>> _loggerRepositoryMock;
 
-    #region Init test
 
     public EfRepositoryTests()
     {
@@ -33,17 +31,11 @@ public class EfRepositoryTests : IDisposable
         _currentUserServiceMock = new Mock<ICurrentUserService>();
         _currentUserServiceMock.Setup(x => x.UserName).Returns("test-user");
         _currentUserServiceMock.Setup(x => x.UserId).Returns("12345");
-        
-        // 3. Mock логгера
-        _loggerContextMock = new Mock<ILogger<TestAppDbContext>>();
-        _loggerRepositoryMock = new Mock<ILogger<EfRepository>>();
-        
         // 4. Создаем контекст и репозиторий
-        _context = new TestAppDbContext(options, _currentUserServiceMock.Object, _loggerContextMock.Object);
-        _repository = new EfRepository(_context, _loggerRepositoryMock.Object);
+        _context = new TestAppDbContext(options, _currentUserServiceMock.Object, NullLogger<AppDbContext>.Instance);
+        _repository = new EfRepository(_context, NullLogger<EfRepository>.Instance);
     }
 
-    #endregion
     
     
     [Fact]
@@ -163,7 +155,6 @@ public class EfRepositoryTests : IDisposable
         Assert.Equal(EntityState.Detached, entry.State);
     }
     
-    #region TestInfrastructure
 
     /// <summary>
     /// Тестовая сущность для репозитория
@@ -180,26 +171,15 @@ public class EfRepositoryTests : IDisposable
         public string? UpdatedBy { get; set; }
     }
 
-    public class TestEntityConfiguration : IEntityTypeConfiguration<TestEntity>
-    {
-        public void Configure(EntityTypeBuilder<TestEntity> builder)
-        {
-            builder.ToTable("TestEntities");
-            builder.HasKey(x => x.Id);
-            builder.Property(x => x.Name).IsRequired().HasMaxLength(100);
-        }
-    }
-    
     public class TestAppDbContext : AppDbContext
     {
         public TestAppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserService currentUserService, ILogger<AppDbContext> logger) : base(options, currentUserService, logger)
         {
         }
 
-        public DbSet<TestEntity> TestEntities { get; set; }
+        public DbSet<TestEntity> TestEntities => Set<TestEntity>();
     }
     
-    #endregion
 
     
     public void Dispose()

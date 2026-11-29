@@ -1,0 +1,124 @@
+using LIM.Connector.Abstraction;
+using LIM.Connector.Behavior.MessageHandler;
+using LIM.Connector.Configuration;
+using LIM.Connector.Models;
+using LIM.UnitTests.Connector.TestDoubles;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace LIM.UnitTests.Connector.MessageHandlers;
+
+[Trait("Category", "Unit")]
+public sealed class AstmMessageHandlerTests
+{
+    [Fact]
+    public async Task Receive_SaphirQueryAcrossChunks_ReturnsRequestedTestsAfterEot()
+    {
+        // Arrange
+        var host = new TestHost();
+        var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(d => d.GetAnalyses(42, "232000")).Returns(new[] { new Analysis("1", "GLU") });
+        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        var query = MessageFixtures.Read("saphir-query.astm");
+
+        // Act
+        host.Receive(query[..7]); host.Receive(query[7..]);
+        await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Empty(host.Sent);
+        host.Complete();
+        await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        // Assert
+        Assert.Contains(host.Sent, s => s.StartsWith("O|1|232000|0|^^^1^GLU^0|"));
+        Assert.Equal("L|1|N\r", host.Sent.Last());
+        data.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Receive_BatchedResultRecords_PreservesOrderAndStoresFrameOnce()
+    {
+        var host = new TestHost();
+        var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        var packet = "H|header\rP|1\rO|1|BAR\rR|1|GLU|5.6\rL|1|N\r";
+        data.Setup(d => d.SaveMessage(42, "127.0.0.1", packet));
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        var errors = new List<string>();
+        handler.Error += (_, e) => errors.Add(e);
+
+        host.Receive(packet); host.Complete();
+        await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Empty(errors);
+        data.Verify(d => d.SaveMessage(42, "127.0.0.1", packet), Times.Once);
+    }
+
+    [Fact]
+    public async Task Receive_MiuraAllQuery_GroupsWorkListByBarcode()
+    {
+        var host = new TestHost();
+        var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(d => d.GetMiuraOrders(42)).Returns(new[]
+        {
+            new MiuraOrder { Barcode = "BAR", AnalysisCode = "GLU", TubeColorId = 3, PatientGender = 1 },
+            new MiuraOrder { Barcode = "BAR", AnalysisCode = "ALT", TubeColorId = 3, PatientGender = 1 }
+        });
+        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+
+        host.Receive("H|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Single(host.Sent, s => s.StartsWith("P|"));
+        Assert.Equal(2, host.Sent.Count(s => s.StartsWith("O|")));
+        Assert.Contains(host.Sent, s => s.Contains("^^^GLU") && s.Contains("|U|||F|"));
+        data.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Receive_Au480Request_ReturnsFixedWidthReplyAndTerminator()
+    {
+        var host = new TestHost();
+        var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(d => d.GetAnalyses(42, "705963")).Returns(new[] { new Analysis("030", "GLU"), new Analysis("039", "ALT") });
+        await using var handler = new AU480MessageHandler(host, NullLogger<AU480MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        var request = "R 000301 0001" + "705963".PadLeft(20);
+
+        host.Receive(request);
+        await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(new[] { "\x02" + "S" + request[1..] + "    E030039" + "\x03", "\x02SE\x03" }, host.Sent);
+        data.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Receive_DisconnectedPartialMessage_DoesNotContaminateNextSession()
+    {
+        var host = new TestHost();
+        var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        const string complete = "H|new\rR|1|GLU|5.6\rL|1|N\r";
+        data.Setup(d => d.SaveMessage(42, "127.0.0.1", complete));
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+
+        host.Receive("H|old\rR|partial"); host.Disconnect();
+        host.Receive(complete); host.Complete();
+        await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        data.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Receive_DisconnectDuringLisRequest_DoesNotSendReplyToAnotherSession()
+    {
+        var host = new TestHost();
+        var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(d => d.GetAnalyses(42, "232000")).Callback(host.Disconnect).Returns(new[] { new Analysis("1", "GLU") });
+        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        var errors = new List<string>(); handler.Error += (_, e) => errors.Add(e);
+
+        host.Receive(MessageFixtures.Read("saphir-query.astm")); host.Complete();
+        await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Empty(host.Sent);
+        Assert.Single(errors);
+        data.VerifyAll();
+    }
+}

@@ -1,16 +1,21 @@
 using System;
+using System.Text;
 using LIM.Connector.Events;
 
 namespace LIM.Connector.Abstraction;
 
-public interface ITransportChannel
+public interface ITransportChannel : IAsyncDisposable
 {
-    event EventHandler<ChannelDataEventArgs> DataReceived;
-    event EventHandler<ChannelDataEventArgs> DataSent;
+    bool IsConnected { get; }
+    string? RemoteAddress { get; }
+    Encoding Encoding { get; }
+    event EventHandler<ChannelDataEventArgs>? DataReceived;
+    event EventHandler<ChannelDataEventArgs>? DataSent;
 
-    event EventHandler<string> OnConnecting;
-    event EventHandler<string> OnDisconnecting;
+    event EventHandler<string>? Connected;
+    event EventHandler<string>? Disconnected;
     
-    void Connect();
     void Disconnect();
+    Task RunAsync(CancellationToken cancellationToken = default);
+    ValueTask WriteAsync(string data, CancellationToken cancellationToken = default);
 }
