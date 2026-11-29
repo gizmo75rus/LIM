@@ -19,6 +19,7 @@ public sealed class OrderMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        if (profile == InstrumentProfile.Saphir400) data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
         var instrument = new InstrumentOptions { Id = 73, Profile = profile };
         data.Setup(d => d.GetOrders(73, "BAR-1")).Returns(new[]
         {
@@ -34,7 +35,7 @@ public sealed class OrderMessageHandlerTests
 
         switch (profile)
         {
-            case InstrumentProfile.Saphir400: host.Receive("H|header\rQ|1|^BAR-1\rL|1|N\r"); host.Complete(); break;
+            case InstrumentProfile.Saphir400: host.Receive("H|\\^&|header\rQ|1|^BAR-1\rL|1|N\r"); host.Complete(); break;
             case InstrumentProfile.AU480: host.Receive("R 000301 0001" + "BAR-1".PadLeft(20)); break;
             default: host.Receive(MessageFixtures.Read("medical-query.hl7")); break;
         }
@@ -58,13 +59,14 @@ public sealed class OrderMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
         data.Setup(d => d.GetOrders(73, null)).Returns(new[]
         {
             new Order { InstrumentId = 73, Barcode = "BAR", Biomaterial = material, Patient = new Patient { Gender = gender }, Analyses = new() { new Analysis("1", "GLU") } }
         });
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 73 }, data.Object);
 
-        host.Receive("H|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         var record = Assert.Single(host.Sent, message => message.StartsWith("O|"));
@@ -79,6 +81,7 @@ public sealed class OrderMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
         data.Setup(d => d.GetOrders(42, null)).Returns(new[]
         {
             new Order { Id = "ORDER-1", InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Serum, Analyses = new() { new Analysis("1", "GLU") } },
@@ -86,7 +89,7 @@ public sealed class OrderMessageHandlerTests
         });
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
-        host.Receive("H|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(new[] { "P|1|\r", "P|2|\r" }, host.Sent.Where(message => message.StartsWith("P|")));
@@ -103,10 +106,11 @@ public sealed class OrderMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
         data.Setup(d => d.GetOrders(42, null)).Returns(hasOrder ? new[] { new Order { InstrumentId = 42, Barcode = "BAR" } } : Array.Empty<Order>());
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
-        host.Receive("H|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(2, host.Sent.Count);
@@ -120,6 +124,7 @@ public sealed class OrderMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
         data.Setup(d => d.GetOrders(42, null)).Returns(new[]
         {
             new Order { InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.WholeBlood, Analyses = new() { new Analysis("1", "GLU") } }
@@ -127,7 +132,7 @@ public sealed class OrderMessageHandlerTests
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
         var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
 
-        host.Receive("H|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Empty(host.Sent);

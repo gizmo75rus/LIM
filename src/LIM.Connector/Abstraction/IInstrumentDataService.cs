@@ -13,6 +13,8 @@ public interface IInstrumentDataService
     /// <summary>Returns orders assigned to the instrument, optionally restricted to an exact barcode. Null selects all barcodes.</summary>
     IReadOnlyList<Order> GetOrders(int instrumentId, string? barcode = null);
     bool LinkOrder(Order order);
+    /// <summary>Persist each accepted logical record atomically; records of a message share MessageId and increasing RecordNumber.</summary>
+    void SaveCheckpoint(int instrumentId, MessageCheckpoint checkpoint);
     IReadOnlyList<TaskResult> GetResultsForExport(int instrumentId);
     void MarkExported(int instrumentId, IReadOnlyCollection<int> resultIds);
     void SaveMessage(int instrumentId, string remoteAddress, string rawMessage);

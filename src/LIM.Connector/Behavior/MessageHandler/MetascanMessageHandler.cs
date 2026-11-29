@@ -27,7 +27,7 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
             while (await timer.WaitForNextTickAsync(_stop.Token).ConfigureAwait(false))
             {
                 if (Interlocked.Exchange(ref _exportPending, 1) != 0) continue;
-                if (!Enqueue(() => { try { ExportResults(); } finally { Interlocked.Exchange(ref _exportPending, 0); } })) break;
+                if (!EnqueueAsync(async () => { try { await ExportResultsCoreAsync(_stop.Token).ConfigureAwait(false); } finally { Interlocked.Exchange(ref _exportPending, 0); } })) break;
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
@@ -36,19 +36,19 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
     public Task ExportResultsAsync(CancellationToken cancellationToken = default)
     {
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!Enqueue(() =>
+        if (!EnqueueAsync(async () =>
         {
-            try { ExportResults(); done.TrySetResult(true); }
+            try { await ExportResultsCoreAsync(cancellationToken).ConfigureAwait(false); done.TrySetResult(true); }
             catch (Exception ex) { done.TrySetException(ex); throw; }
         })) throw new ObjectDisposedException(nameof(MetascanMessageHandler));
         return done.Task.WaitAsync(cancellationToken);
     }
 
-    private void ExportResults()
+    private async Task ExportResultsCoreAsync(CancellationToken cancellationToken)
     {
         if (!Host.Channel.IsConnected || Host.Status != ChannelStatus.Idle) return;
         var results = Data.GetResultsForExport(Instrument.Id);
-        if (results.Count == 0) { EnsureCurrentSession(); Host.Channel.WriteAsync("\x06").AsTask().GetAwaiter().GetResult(); return; }
+        if (results.Count == 0) { await TrySendToAnalyzerAsync(Array.Empty<string>(), cancellationToken).ConfigureAwait(false); return; }
         var records = new List<string>();
         var patientNumber = 1;
         foreach (var group in results.GroupBy(r => new { r.PatientExternalId, r.OrderNumber, r.Barcode }))
@@ -62,7 +62,8 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
             records.Add("L|1|N");
         }
         // A failed packet leaves all records eligible for retry. The integration must tolerate duplicates.
-        if (TrySendToAnalyzer(records)) Data.MarkExported(Instrument.Id, results.Select(r => r.Id).ToArray());
+        if (!await TrySendToAnalyzerAsync(records, cancellationToken).ConfigureAwait(false)) throw new IOException("ASTM export was not completed.");
+        Data.MarkExported(Instrument.Id, results.Select(r => r.Id).ToArray());
     }
 
     protected override void ProcessOrderMessage(AstmMessage message)
@@ -70,22 +71,35 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
         Patient? patient = null;
         foreach (var record in message.Records)
         {
-            var fields = record.Split('|');
-            if (fields[0] == "P")
+            var fields = record.Split(message.FieldDelimiter);
+            if (AstmMessage.GetRecordType(record) == 'P')
             {
                 if (fields.Length < 9 || fields[2].Length == 0) throw new FormatException("Incomplete Metascan patient.");
-                var name = fields[5].Split('^');
-                patient = new Patient { ExternalId = fields[2], LastName = name[0], FirstName = name.Length > 1 ? name[^1] : null,
+                var name = fields[5].Split(message.ComponentDelimiter);
+                patient = new Patient
+                {
+                    ExternalId = fields[2],
+                    LastName = name[0],
+                    FirstName = name.Length > 1 ? name[^1] : null,
                     BirthDate = DateTime.TryParseExact(fields[7], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var birth) ? birth : null,
-                    Gender = fields[8] == "M" ? PatientGender.Male : fields[8] == "F" ? PatientGender.Female : PatientGender.Unknown };
+                    Gender = fields[8] == "M" ? PatientGender.Male : fields[8] == "F" ? PatientGender.Female : PatientGender.Unknown
+                };
             }
-            if (fields[0] != "O") continue;
+            if (AstmMessage.GetRecordType(record) != 'O') continue;
             if (patient == null || fields.Length < 26 || fields[2].Length == 0 || fields[4].Length == 0)
                 throw new FormatException("Incomplete Metascan order.");
             var date = fields[7].Length == 0 ? DateTime.Today : DateTime.ParseExact(fields[7][..Math.Min(8, fields[7].Length)], "yyyyMMdd", CultureInfo.InvariantCulture);
-            var order = new Order { InstrumentId = Instrument.Id, Patient = patient, Barcode = fields[2].Trim(), Date = date,
-                Number = fields[3].Length == 0 ? $"{patient.ExternalId}_{date:yyyyMMdd}" : fields[3].Trim(), Biomaterial = ParseBiomaterial(fields[15]), Type = fields[25],
-                Analyses = fields[4].Split('\\').Select(ParseAnalysis).Distinct().ToList() };
+            var order = new Order
+            {
+                InstrumentId = Instrument.Id,
+                Patient = patient,
+                Barcode = fields[2].Trim(),
+                Date = date,
+                Number = fields[3].Length == 0 ? $"{patient.ExternalId}_{date:yyyyMMdd}" : fields[3].Trim(),
+                Biomaterial = ParseBiomaterial(fields[15]),
+                Type = fields[25],
+                Analyses = fields[4].Split(message.RepeatDelimiter).Select(value => ParseAnalysis(value, message.ComponentDelimiter)).Distinct().ToList()
+            };
             if (!Data.LinkOrder(order)) throw new IOException("LIS rejected the Metascan order.");
         }
         // Result packets are already recorded by the base result handler.
@@ -101,9 +115,9 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
         _ => Biomaterial.Unknown
     };
 
-    private static Analysis ParseAnalysis(string value)
+    private static Analysis ParseAnalysis(string value, char componentDelimiter)
     {
-        var components = value.Split('^');
+        var components = value.Split(componentDelimiter);
         var code = (components.Length > 3 ? components[3] : components[0]).Trim();
         if (code.Length == 0) throw new FormatException("Metascan order contains an empty analysis code.");
         return new Analysis("", code);

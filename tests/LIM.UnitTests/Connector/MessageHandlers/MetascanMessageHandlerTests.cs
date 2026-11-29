@@ -11,6 +11,18 @@ namespace LIM.UnitTests.Connector.MessageHandlers;
 [Trait("Category", "Unit")]
 public sealed class MetascanMessageHandlerTests
 {
+    [Fact]
+    public async Task ExportResults_ReceiverInterruptWithAcknowledgedRecords_DoesNotMarkBatchExported()
+    {
+        var host = new TestHost { TransmissionOutcome = LIM.Connector.Protocols.Astm.AstmTransmissionStatus.Interrupted };
+        var data = new Mock<IInstrumentDataService>();
+        data.Setup(service => service.GetResultsForExport(42)).Returns(new[] { new TaskResult { Id = 1, Barcode = "BAR", AnalysisCode = "GLU", Result = "5.6" } });
+        await using var handler = new MetascanMessageHandler(host, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+
+        await Assert.ThrowsAsync<IOException>(() => handler.ExportResultsAsync());
+
+        data.Verify(service => service.MarkExported(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<int>>()), Times.Never);
+    }
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -44,7 +56,7 @@ public sealed class MetascanMessageHandlerTests
         var order1 = OrderRecord("BAR-1", "ORDER-1", "^^^GLU\\GLU");
         var order2 = OrderRecord("BAR-2", "ORDER-2", "^^^ALT");
 
-        host.Receive("H|header\rP|1|PAT-1|||Last^First||19900101|M\r" + order1 + "P|2|PAT-2|||Other^Name|||F\r" + order2 + "L|1|N\r");
+        host.Receive("H|\\^&|header\rP|1|PAT-1|||Last^First||19900101|M\r" + order1 + "P|2|PAT-2|||Other^Name|||F\r" + order2 + "L|1|N\r");
         host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
@@ -72,10 +84,10 @@ public sealed class MetascanMessageHandlerTests
         await using var metascan = new MetascanMessageHandler(input, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
         await using var miura = new MiuraMessageHandler(output, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
-        input.Receive("H|header\rP|1|PAT|||Last^First|||F\r" + OrderRecord("BAR", "ORDER", "^^^GLU") + "L|1|N\r");
+        input.Receive("H|\\^&|header\rP|1|PAT|||Last^First|||F\r" + OrderRecord("BAR", "ORDER", "^^^GLU") + "L|1|N\r");
         input.Complete();
         await metascan.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
-        output.Receive("H|header\rQ|1|ALL\rL|1|N\r"); output.Complete();
+        output.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); output.Complete();
         await miura.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(42, Assert.Single(orders).InstrumentId);

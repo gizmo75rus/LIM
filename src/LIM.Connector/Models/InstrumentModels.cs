@@ -1,5 +1,8 @@
 namespace LIM.Connector.Models;
 
+/// <summary>An ordered logical record checkpoint. Storage implements durability and replay deduplication.</summary>
+public sealed record MessageCheckpoint(string Format, string MessageId, int RecordNumber, string Record, bool IsComplete);
+
 public sealed record InstrumentResult(string? PatientId, string? Barcode, string TestCode, string Value,
     string Units, string ReferenceRange, string AbnormalFlag, string ValueType, string ObservationTime, string RawMessage);
 

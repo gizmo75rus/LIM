@@ -6,5 +6,6 @@ public enum ChannelStatus
     Idle = 1,
     Sending = 2,
     Receiving = 3,
-    Establishing = 4
+    Establishing = 4,
+    Waiting = 5
 }

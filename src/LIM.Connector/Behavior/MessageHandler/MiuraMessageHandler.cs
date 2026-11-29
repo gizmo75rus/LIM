@@ -10,12 +10,12 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
     public MiuraMessageHandler(IAstmHost host, ILogger<MiuraMessageHandler> logger, InstrumentOptions instrument,
         IInstrumentDataService data, int maxMessageLength = 1024 * 1024) : base(host, logger, instrument, data, maxMessageLength) { }
 
-    protected override void ProcessQueryMessage(AstmMessage message)
+    protected override async Task ProcessQueryMessageAsync(AstmMessage message)
     {
         var queryAll = false;
-        foreach (var query in message.Records.Where(r => r.StartsWith("Q|", StringComparison.Ordinal)))
+        foreach (var query in message.Records.Where(r => AstmMessage.GetRecordType(r) == 'Q'))
         {
-            var fields = query.Split('|');
+            var fields = query.Split(message.FieldDelimiter);
             if (fields.Length < 3) throw new FormatException("Incomplete Miura query.");
             queryAll |= fields[2].Trim() == "ALL";
         }
@@ -34,7 +34,7 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
         }
         records.Add("L|1|N");
         // The legacy driver did not mark Miura assignments as exported.
-        TrySendToAnalyzer(records);
+        await TrySendToAnalyzerAsync(records, expectedConnectionId: message.ConnectionId).ConfigureAwait(false);
     }
 
     // Preserve legacy defaults for absent values. Unsupported materials must not be sent as serum.

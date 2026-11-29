@@ -22,7 +22,7 @@ public sealed class TcpChannelClient : AbstractTcpChannel
                 await ReceiveAsync(client, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ct.IsCancellationRequested && ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException) { break; }
-            catch (Exception ex) when (ex is IOException or SocketException)
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
             {
                 Logger.LogWarning(ex, "Connection to {Host}:{Port} failed", Options.Host, Options.Port);
             }

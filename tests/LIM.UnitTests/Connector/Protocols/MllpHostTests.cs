@@ -8,6 +8,19 @@ namespace LIM.UnitTests.Connector.Protocols;
 public sealed class MllpHostTests
 {
     [Fact]
+    public async Task Receive_Utf8SplitAcrossReads_DecodesAtTheHostBoundary()
+    {
+        var channel = new TestTransportChannel { Encoding = new System.Text.UTF8Encoding(false) };
+        await using var host = new MllpHost(channel, NullLogger<MllpHost>.Instance);
+        var received = new List<string>(); host.MessageReceived += (_, args) => received.Add(args.Data);
+        var wire = System.Text.Encoding.UTF8.GetBytes("\x0bMSH|Ж\r\x1c\r");
+
+        channel.ReceiveBytes(wire.AsMemory(0, 6));
+        channel.ReceiveBytes(wire.AsMemory(6));
+
+        Assert.Equal(new[] { "MSH|Ж\r" }, received);
+    }
+    [Fact]
     public async Task Receive_FragmentedAndCoalescedFrames_PublishesCompleteMessagesInOrder()
     {
         // Arrange

@@ -9,27 +9,28 @@ namespace LIM.Connector.Core;
 
 public abstract class AbstractTcpChannel : ITransportChannel
 {
+    private sealed record Connection(TcpClient Client, long Id, string Address);
     protected readonly TransportOptions Options;
     protected readonly ILogger Logger;
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _writeLock = new(1);
-    private TcpClient? _client;
+    private Connection? _connection;
+    private long _nextConnectionId;
     private int _running;
     private bool _disposed;
     private Task? _runTask;
-    public bool IsConnected => _client != null;
-    public string? RemoteAddress { get; private set; }
+    public bool IsConnected => Volatile.Read(ref _connection) != null;
+    public string? RemoteAddress => Volatile.Read(ref _connection)?.Address;
+    public long ConnectionId => Volatile.Read(ref _connection)?.Id ?? 0;
     public Encoding Encoding => Options.Encoding;
-    public event EventHandler<ChannelDataEventArgs>? DataReceived;
-    public event EventHandler<ChannelDataEventArgs>? DataSent;
+    public event EventHandler<TransportDataEventArgs>? DataReceived;
+    public event EventHandler<TransportDataEventArgs>? DataSent;
     public event EventHandler<string>? Connected;
     public event EventHandler<string>? Disconnected;
 
     protected AbstractTcpChannel(TransportOptions options, ILogger logger)
     {
-        options.Validate();
-        Options = options;
-        Logger = logger;
+        options.Validate(); Options = options; Logger = logger;
     }
 
     public Task RunAsync(CancellationToken cancellationToken = default)
@@ -38,7 +39,6 @@ public abstract class AbstractTcpChannel : ITransportChannel
         if (Interlocked.Exchange(ref _running, 1) != 0) throw new InvalidOperationException("Channel is already running.");
         return _runTask = RunLinkedAsync(cancellationToken);
     }
-
     private async Task RunLinkedAsync(CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
@@ -46,68 +46,73 @@ public abstract class AbstractTcpChannel : ITransportChannel
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
         finally { Interlocked.Exchange(ref _running, 0); }
     }
-
     protected abstract Task RunCoreAsync(CancellationToken ct);
 
     protected async Task ReceiveAsync(TcpClient client, CancellationToken ct)
     {
-        _client = client;
-        client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-        RemoteAddress = ((System.Net.IPEndPoint)client.Client.RemoteEndPoint!).Address.ToString();
+        var address = ((System.Net.IPEndPoint)client.Client.RemoteEndPoint!).Address.ToString();
+        var connection = new Connection(client, Interlocked.Increment(ref _nextConnectionId), address);
+        Volatile.Write(ref _connection, connection);
         var bytes = new byte[8192];
-        var chars = new char[Options.Encoding.GetMaxCharCount(bytes.Length)];
-        var decoder = Options.Encoding.GetDecoder();
         try
         {
-            Connected?.Invoke(this, RemoteAddress);
+            client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+            Connected?.Invoke(this, address);
             var stream = client.GetStream();
             while (!ct.IsCancellationRequested)
             {
                 var count = await stream.ReadAsync(bytes.AsMemory(), ct).ConfigureAwait(false);
                 if (count == 0) break;
-                var length = decoder.GetChars(bytes, 0, count, chars, 0, false);
-                if (length == 0) continue;
-                var data = new string(chars, 0, length);
-                DataReceived?.Invoke(this, new ChannelDataEventArgs(data, data));
+                // Event args own a copy: a protocol actor may consume it after the next read.
+                DataReceived?.Invoke(this, new TransportDataEventArgs(bytes.AsMemory(0, count), connection.Id));
             }
         }
         finally
         {
-            _client = null;
+            Interlocked.CompareExchange(ref _connection, null, connection);
             client.Dispose();
-            Disconnected?.Invoke(this, RemoteAddress ?? "Disconnected");
-            RemoteAddress = null;
+            Disconnected?.Invoke(this, address);
         }
     }
 
-    public async ValueTask WriteAsync(string data, CancellationToken cancellationToken = default)
+    public async ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default, long? expectedConnectionId = null)
     {
         if (_disposed) throw new ObjectDisposedException(GetType().Name);
-        ArgumentNullException.ThrowIfNull(data);
-        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
+        await _writeLock.WaitAsync(linked.Token).ConfigureAwait(false);
         try
         {
-            var client = _client ?? throw new IOException("Channel is disconnected.");
-            var bytes = Options.Encoding.GetBytes(data);
-            await client.GetStream().WriteAsync(bytes.AsMemory(), cancellationToken).ConfigureAwait(false);
-            DataSent?.Invoke(this, new ChannelDataEventArgs(data, data));
+            var connection = Volatile.Read(ref _connection) ?? throw new IOException("Channel is disconnected.");
+            if (expectedConnectionId.HasValue && expectedConnectionId != connection.Id)
+                throw new IOException("Physical TCP connection changed before sending.");
+            await connection.Client.GetStream().WriteAsync(data, linked.Token).ConfigureAwait(false);
+            DataSent?.Invoke(this, new TransportDataEventArgs(data, connection.Id));
         }
         finally { _writeLock.Release(); }
     }
-
     public virtual void Disconnect()
     {
         if (_disposed) return;
         _stop.Cancel();
-        _client?.Dispose();
+        Volatile.Read(ref _connection)?.Client.Dispose();
     }
-
+    public void AbortConnection(long? expectedConnectionId = null)
+    {
+        var connection = Volatile.Read(ref _connection);
+        if (connection == null || (expectedConnectionId.HasValue && expectedConnectionId != connection.Id)) return;
+        if (ReferenceEquals(Interlocked.CompareExchange(ref _connection, null, connection), connection)) connection.Client.Dispose();
+    }
     public async ValueTask DisposeAsync()
     {
         if (_disposed) return;
-        Disconnect();
-        _disposed = true;
+        Disconnect(); _disposed = true;
         try { if (_runTask != null) await _runTask.ConfigureAwait(false); }
-        finally { _stop.Dispose(); _writeLock.Dispose(); }
+        finally
+        {
+            // Let an in-flight writer release the semaphore before disposing the CTS.
+            await _writeLock.WaitAsync().ConfigureAwait(false);
+            _writeLock.Release();
+            _stop.Dispose();
+        }
     }
 }

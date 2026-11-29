@@ -12,7 +12,7 @@ public abstract class MessageHandlerBase : IMessageHandler
     protected readonly ILogger Logger;
     protected readonly InstrumentOptions Instrument;
     protected readonly IInstrumentDataService Data;
-    private readonly Channel<Action> _work = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+    private readonly Channel<Func<Task>> _work = Channel.CreateUnbounded<Func<Task>>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly Task _consumer;
     private int _sessionVersion;
     private int _processingVersion;
@@ -30,9 +30,11 @@ public abstract class MessageHandlerBase : IMessageHandler
     }
 
     protected bool Enqueue(Action action)
+        => EnqueueAsync(() => { action(); return Task.CompletedTask; });
+    protected bool EnqueueAsync(Func<Task> action)
     {
         var version = Volatile.Read(ref _sessionVersion);
-        return _work.Writer.TryWrite(() => { _processingVersion = version; action(); });
+        return _work.Writer.TryWrite(async () => { _processingVersion = version; await action().ConfigureAwait(false); });
     }
     private void ConnectionClosed(object? sender, EventArgs args) => Interlocked.Increment(ref _sessionVersion);
     protected bool IsCurrentSession => _processingVersion == Volatile.Read(ref _sessionVersion);
@@ -47,7 +49,7 @@ public abstract class MessageHandlerBase : IMessageHandler
     {
         await foreach (var action in _work.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            try { action(); }
+            try { await action().ConfigureAwait(false); }
             catch (Exception ex) { Logger.LogError(ex, "Instrument message processing failed"); OnError(ex.Message); }
         }
     }

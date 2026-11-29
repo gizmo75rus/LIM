@@ -17,7 +17,7 @@ public sealed class TransportOptions
     public TransportMode Mode { get; set; } = TransportMode.Server;
     public string Host { get; set; } = "127.0.0.1";
     public int Port { get; set; } = 9125;
-    public Encoding Encoding { get; set; } = Encoding.ASCII;
+    public Encoding Encoding { get; set; } = Encoding.Latin1;
     public TimeSpan ReconnectDelay { get; set; } = TimeSpan.FromSeconds(1);
     public TimeSpan MaxReconnectDelay { get; set; } = TimeSpan.FromSeconds(30);
     public int MaxMessageLength { get; set; } = 1024 * 1024;
@@ -36,12 +36,68 @@ public sealed class TransportOptions
 
 public sealed class AstmOptions
 {
-    // Legacy drivers accepted frames without checking their checksum. Enable per instrument after validation.
-    public bool ValidateChecksum { get; set; }
+    public bool ValidateChecksum { get; set; } = true;
+    // Maximum payload in wire bytes; seven additional bytes make the LIS01 frame.
     public int MaxFrameSize { get; set; } = 63993;
-    public int RetryCount { get; set; } = 5;
+    public int MaxFrameAttempts { get; set; } = 6;
+    public TimeSpan EstablishmentTimeout { get; set; } = TimeSpan.FromSeconds(15);
     public TimeSpan AckTimeout { get; set; } = TimeSpan.FromSeconds(15);
+    public TimeSpan WriteTimeout { get; set; } = TimeSpan.FromSeconds(15);
     public TimeSpan ReceiveTimeout { get; set; } = TimeSpan.FromSeconds(30);
+    public TimeSpan NakRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
+    public TimeSpan ContentionTimeout { get; set; } = TimeSpan.FromSeconds(20);
+    public TimeSpan ReceiverInterruptDelay { get; set; } = TimeSpan.FromSeconds(15);
+    public AstmCompatibilityOptions Compatibility { get; set; } = new();
+
+    internal void Validate()
+    {
+        ArgumentNullException.ThrowIfNull(Compatibility);
+        if (Compatibility.ReceiveWithoutEnquiry && Compatibility.InitializeWithEnquiryAndEot)
+            throw new ArgumentException("ASTM connection initialization modes are mutually exclusive.");
+        if (MaxFrameSize is < 1 or > 63993 || MaxFrameAttempts is < 1 or > 6)
+            throw new ArgumentException("ASTM payload must be 1..63993 bytes and attempts 1..6.");
+        if (new[] { EstablishmentTimeout, AckTimeout, WriteTimeout, ReceiveTimeout, NakRetryDelay, ContentionTimeout, ReceiverInterruptDelay }
+            .Any(timeout => timeout <= TimeSpan.Zero || timeout.TotalMilliseconds > uint.MaxValue - 1))
+            throw new ArgumentException("ASTM timeouts must be positive finite timer durations.");
+        if (Compatibility.InitializationDelay < TimeSpan.Zero || Compatibility.InitializationDelay.TotalMilliseconds > uint.MaxValue - 1)
+            throw new ArgumentOutOfRangeException(nameof(Compatibility.InitializationDelay));
+    }
+
+    internal AstmOptions Snapshot()
+    {
+        Validate();
+        return new()
+        {
+            ValidateChecksum = ValidateChecksum,
+            MaxFrameSize = MaxFrameSize,
+            MaxFrameAttempts = MaxFrameAttempts,
+            EstablishmentTimeout = EstablishmentTimeout,
+            AckTimeout = AckTimeout,
+            WriteTimeout = WriteTimeout,
+            ReceiveTimeout = ReceiveTimeout,
+            NakRetryDelay = NakRetryDelay,
+            ContentionTimeout = ContentionTimeout,
+            ReceiverInterruptDelay = ReceiverInterruptDelay,
+            Compatibility = new AstmCompatibilityOptions
+            {
+                ReceiveWithoutEnquiry = Compatibility.ReceiveWithoutEnquiry,
+                InitializeWithEnquiryAndEot = Compatibility.InitializeWithEnquiryAndEot,
+                InitializationDelay = Compatibility.InitializationDelay,
+                SendIdleAcknowledgment = Compatibility.SendIdleAcknowledgment,
+                AllowMultipleRecordsPerMessage = Compatibility.AllowMultipleRecordsPerMessage
+            }
+        };
+    }
+}
+
+/// <summary>Explicit vendor deviations. All are disabled in the standard LIS01/LIS02 profile.</summary>
+public sealed class AstmCompatibilityOptions
+{
+    public bool ReceiveWithoutEnquiry { get; set; }
+    public bool InitializeWithEnquiryAndEot { get; set; }
+    public TimeSpan InitializationDelay { get; set; } = TimeSpan.FromMilliseconds(250);
+    public bool SendIdleAcknowledgment { get; set; }
+    public bool AllowMultipleRecordsPerMessage { get; set; }
 }
 
 public sealed class InstrumentOptions
@@ -66,8 +122,7 @@ public sealed class ConnectorOptions
         ArgumentNullException.ThrowIfNull(Instrument);
         Transport.Validate();
         if (!Enum.IsDefined(typeof(InstrumentProfile), Instrument.Profile)) throw new ArgumentOutOfRangeException(nameof(Instrument.Profile));
-        if (Astm.MaxFrameSize < 1 || Astm.RetryCount < 0 || Astm.AckTimeout <= TimeSpan.Zero || Astm.ReceiveTimeout <= TimeSpan.Zero)
-            throw new ArgumentException("Invalid ASTM settings.");
+        Astm.Validate();
         if (Instrument.ExportInterval <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(Instrument.ExportInterval));
     }
 }

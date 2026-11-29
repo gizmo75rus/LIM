@@ -63,12 +63,13 @@ public sealed class Connector : IAsyncDisposable
         if (_disposed) return;
         _disposed = true;
         Host.Disconnect();
-        // Wait for the receive loop, then drain queued messages while their host still exists.
+        // Drain accepted protocol records before detaching the logical handler. Otherwise a final
+        // acknowledged frame still in the protocol mailbox could be lost during shutdown.
         try { if (_run != null) await _run.ConfigureAwait(false); }
         finally
         {
-            try { await Handler.DisposeAsync().ConfigureAwait(false); }
-            finally { await Host.DisposeAsync().ConfigureAwait(false); }
+            try { await Host.DisposeAsync().ConfigureAwait(false); }
+            finally { await Handler.DisposeAsync().ConfigureAwait(false); }
         }
     }
 }
