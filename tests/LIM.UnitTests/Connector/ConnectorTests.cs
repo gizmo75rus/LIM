@@ -19,6 +19,7 @@ public sealed class ConnectorTests
     [InlineData(InstrumentProfile.Metascan, typeof(MetascanHost), typeof(MetascanMessageHandler))]
     [InlineData(InstrumentProfile.DefaultHl7, typeof(MllpHost), typeof(Hl7MessageHandler))]
     [InlineData(InstrumentProfile.MedicalSystem, typeof(MllpHost), typeof(MedicalSystemMessageHandler))]
+    [InlineData(InstrumentProfile.ThermoFisherScentific, typeof(AstmHost), typeof(ThermoFisherScentificMessageHandler))]
     public async Task Constructor_InstrumentProfile_CreatesMatchingHostAndHandler(InstrumentProfile profile, Type hostType, Type handlerType)
     {
         var options = new ConnectorOptions { Instrument = new InstrumentOptions { Profile = profile } };
@@ -38,5 +39,15 @@ public sealed class ConnectorTests
         var options = new ConnectorOptions { Transport = new TransportOptions { Port = port } };
 
         Assert.Throws<ArgumentOutOfRangeException>(() => new ConnectorRuntime(options, Mock.Of<IInstrumentDataService>(), NullLoggerFactory.Instance));
+    }
+
+    [Fact]
+    public async Task Constructor_ThermoFisherScentific_UsesWindows1252WithoutChangingOtherProfiles()
+    {
+        var options = new ConnectorOptions { Instrument = new InstrumentOptions { Profile = InstrumentProfile.ThermoFisherScentific } };
+        await using var connector = new ConnectorRuntime(options, Mock.Of<IInstrumentDataService>(), NullLoggerFactory.Instance);
+        Assert.Equal(1252, connector.Host.Channel.Encoding.CodePage);
+        Assert.Equal(new byte[] { 0x80, 0x93, 0x94 }, connector.Host.Channel.Encoding.GetBytes("€“”"));
+        Assert.Equal(28591, options.Transport.Encoding.CodePage);
     }
 }

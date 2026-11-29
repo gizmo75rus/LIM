@@ -24,9 +24,11 @@ public sealed class Connector : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(loggerFactory);
         options.Validate();
-        ITransportChannel channel = options.Transport.Mode == TransportMode.Server
-            ? new TcpChannelServer(options.Transport, loggerFactory.CreateLogger<TcpChannelServer>())
-            : new TcpChannelClient(options.Transport, loggerFactory.CreateLogger<TcpChannelClient>());
+        var transport = options.Instrument.Profile == InstrumentProfile.ThermoFisherScentific
+            ? options.Transport.WithEncoding(ThermoFisherScentificOptions.WireEncoding) : options.Transport;
+        ITransportChannel channel = transport.Mode == TransportMode.Server
+            ? new TcpChannelServer(transport, loggerFactory.CreateLogger<TcpChannelServer>())
+            : new TcpChannelClient(transport, loggerFactory.CreateLogger<TcpChannelClient>());
         var maxLength = options.Transport.MaxMessageLength;
         Host = options.Instrument.Profile switch
         {
@@ -45,6 +47,8 @@ public sealed class Connector : IAsyncDisposable
             InstrumentProfile.Metascan => new MetascanMessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<MetascanMessageHandler>(), instrument, data, maxLength),
             InstrumentProfile.DefaultHl7 => new Hl7MessageHandler(Host, loggerFactory.CreateLogger<Hl7MessageHandler>(), instrument, data),
             InstrumentProfile.MedicalSystem => new MedicalSystemMessageHandler(Host, loggerFactory.CreateLogger<MedicalSystemMessageHandler>(), instrument, data),
+            InstrumentProfile.ThermoFisherScentific => new ThermoFisherScentificMessageHandler((IAstmHost)Host,
+                loggerFactory.CreateLogger<ThermoFisherScentificMessageHandler>(), instrument, data, options.ThermoFisherScentific, maxLength),
             _ => new AstmMessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<AstmMessageHandler>(), instrument, data, maxLength)
         };
         _metascan = Handler as MetascanMessageHandler;

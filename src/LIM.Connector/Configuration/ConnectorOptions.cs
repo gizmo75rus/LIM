@@ -10,7 +10,7 @@ public enum TransportMode
     /// <summary>The connector initiates an outgoing connection to the instrument.</summary>
     Client
 }
-public enum InstrumentProfile { DefaultAstm, Saphir400, Miura, AU480, Metascan, DefaultHl7, MedicalSystem }
+public enum InstrumentProfile { DefaultAstm, Saphir400, Miura, AU480, Metascan, DefaultHl7, MedicalSystem, ThermoFisherScentific }
 
 public sealed class TransportOptions
 {
@@ -21,6 +21,17 @@ public sealed class TransportOptions
     public TimeSpan ReconnectDelay { get; set; } = TimeSpan.FromSeconds(1);
     public TimeSpan MaxReconnectDelay { get; set; } = TimeSpan.FromSeconds(30);
     public int MaxMessageLength { get; set; } = 1024 * 1024;
+
+    internal TransportOptions WithEncoding(Encoding encoding) => new()
+    {
+        Mode = Mode,
+        Host = Host,
+        Port = Port,
+        Encoding = encoding,
+        ReconnectDelay = ReconnectDelay,
+        MaxReconnectDelay = MaxReconnectDelay,
+        MaxMessageLength = MaxMessageLength
+    };
 
     internal void Validate()
     {
@@ -114,6 +125,7 @@ public sealed class ConnectorOptions
     public TransportOptions Transport { get; set; } = new();
     public AstmOptions Astm { get; set; } = new();
     public InstrumentOptions Instrument { get; set; } = new();
+    public ThermoFisherScentificOptions ThermoFisherScentific { get; set; } = new();
 
     internal void Validate()
     {
@@ -123,6 +135,14 @@ public sealed class ConnectorOptions
         Transport.Validate();
         if (!Enum.IsDefined(typeof(InstrumentProfile), Instrument.Profile)) throw new ArgumentOutOfRangeException(nameof(Instrument.Profile));
         Astm.Validate();
+        if (Instrument.Profile == InstrumentProfile.ThermoFisherScentific)
+        {
+            ArgumentNullException.ThrowIfNull(ThermoFisherScentific);
+            ThermoFisherScentific.Validate();
+            if (Astm.Compatibility.ReceiveWithoutEnquiry || Astm.Compatibility.InitializeWithEnquiryAndEot
+                || Astm.Compatibility.SendIdleAcknowledgment || Astm.Compatibility.AllowMultipleRecordsPerMessage)
+                throw new ArgumentException("ThermoFisherScentific uses the standard ASTM session without vendor handshake deviations.");
+        }
         if (Instrument.ExportInterval <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(Instrument.ExportInterval));
     }
 }

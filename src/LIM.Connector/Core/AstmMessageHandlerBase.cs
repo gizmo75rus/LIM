@@ -54,6 +54,7 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
             if (record.Length == 0) continue;
             if (record.Any(value => (value < 32 && value is not ('\u0007' or '\u0009' or '\u000B' or '\u000C')) || value is '\u007F' or '\u00FF'))
                 throw new FormatException("Restricted LIS02 character in record.");
+            ValidateRecord(record);
             var type = AstmMessage.GetRecordType(record);
             if (type == 'H')
             {
@@ -96,8 +97,7 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
             if (type != 'L') continue;
             var message = _current; _current = null; _messageLength = 0;
             // Persistence no longer depends on EOT. Replies wait for the peer to release the line.
-            if (message.IsResult) ProcessResultMessage(message);
-            if (message.IsOrder) ProcessOrderMessage(message);
+            ProcessMessage(message);
             if (message.IsQuery) _queries.Enqueue((message, message.ConnectionVersion));
         }
     }
@@ -137,6 +137,12 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
         _hasPatient = _hasOrder = false;
     }
     // A protocol error must never delete completed messages or already persisted checkpoints.
+    protected virtual void ValidateRecord(string record) { }
+    protected virtual void ProcessMessage(AstmMessage message)
+    {
+        if (message.IsResult) ProcessResultMessage(message);
+        if (message.IsOrder) ProcessOrderMessage(message);
+    }
     protected virtual Task ProcessQueryMessageAsync(AstmMessage message) => Task.CompletedTask;
     protected virtual void ProcessOrderMessage(AstmMessage message) { }
     protected virtual void ProcessResultMessage(AstmMessage message)

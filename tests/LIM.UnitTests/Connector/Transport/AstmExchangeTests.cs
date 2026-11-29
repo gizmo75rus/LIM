@@ -16,9 +16,11 @@ public sealed class AstmExchangeTests
     private const char STX = '\u0002', ETX = '\u0003', EOT = '\u0004', ENQ = '\u0005', ACK = '\u0006', LF = '\u000A';
 
     [Theory]
-    [InlineData(TransportMode.Client)]
-    [InlineData(TransportMode.Server)]
-    public async Task RunAsync_SaphirQueryOverTcp_CompletesOneNegotiatedReply(TransportMode mode)
+    [InlineData(TransportMode.Client, InstrumentProfile.Saphir400)]
+    [InlineData(TransportMode.Server, InstrumentProfile.Saphir400)]
+    [InlineData(TransportMode.Client, InstrumentProfile.ThermoFisherScentific)]
+    [InlineData(TransportMode.Server, InstrumentProfile.ThermoFisherScentific)]
+    public async Task RunAsync_BarcodeQueryOverTcp_CompletesOneNegotiatedReply(TransportMode mode, InstrumentProfile profile)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -28,11 +30,11 @@ public sealed class AstmExchangeTests
         try
         {
             var data = new Mock<IInstrumentDataService>();
-            data.Setup(service => service.GetOrders(42, "BAR")).Returns(new[] { new Order { Barcode = "BAR", Analyses = new() { new Analysis("1", "GLU") } } });
+            data.Setup(service => service.GetOrders(42, "BAR")).Returns(new[] { new Order { Barcode = "BAR", Patient = new Patient { ExternalId = "PAT", LastName = "“Name” €" }, Analyses = new() { new Analysis("1", "GLU") } } });
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = mode, Port = port },
-                Instrument = new InstrumentOptions { Id = 42, Profile = InstrumentProfile.Saphir400 }
+                Instrument = new InstrumentOptions { Id = 42, Profile = profile }
             };
             await using var connector = new ConnectorRuntime(options, data.Object, NullLoggerFactory.Instance);
             var run = connector.RunAsync(timeout.Token);
@@ -44,7 +46,7 @@ public sealed class AstmExchangeTests
             await WriteControlAsync(stream, ENQ, timeout.Token);
             Assert.Equal(ACK, await ReadControlAsync(stream, timeout.Token));
             await SendRecordAsync(stream, 1, "H|\\^&|QUERY-1\r", timeout.Token);
-            await SendRecordAsync(stream, 2, "Q|1|^BAR\r", timeout.Token);
+            await SendRecordAsync(stream, 2, profile == InstrumentProfile.Saphir400 ? "Q|1|^BAR\r" : "Q|1|^BAR^3^1||^^^ALL||||||||O\r", timeout.Token);
             await SendRecordAsync(stream, 3, "L|1|N\r", timeout.Token);
             await WriteControlAsync(stream, EOT, timeout.Token);
 
@@ -60,12 +62,21 @@ public sealed class AstmExchangeTests
                 do { wire.Add((byte)await ReadControlAsync(stream, timeout.Token)); } while (wire[^1] != LF);
                 var checksum = (wire.Skip(1).Take(wire.Count - 5).Sum(value => (int)value) & 255).ToString("X2");
                 Assert.Equal(checksum, Encoding.ASCII.GetString(wire.Skip(wire.Count - 4).Take(2).ToArray()));
-                records.Add(Encoding.Latin1.GetString(wire.Skip(2).Take(wire.Count - 7).ToArray()));
+                records.Add(connector.Host.Channel.Encoding.GetString(wire.Skip(2).Take(wire.Count - 7).ToArray()));
                 await WriteControlAsync(stream, ACK, timeout.Token);
             }
 
-            Assert.Contains(records, record => record.StartsWith("O|1|BAR|0|^^^1^GLU^0|"));
-            Assert.Equal("L|1|N\r", records[^1]);
+            if (profile == InstrumentProfile.Saphir400)
+            {
+                Assert.Contains(records, record => record.StartsWith("O|1|BAR|0|^^^1^GLU^0|"));
+                Assert.Equal("L|1|N\r", records[^1]);
+            }
+            else
+            {
+                Assert.Contains(records, record => record.StartsWith("O|1|BAR^0^3^1||^^^GLU|"));
+                Assert.Contains(records, record => record.Contains("“Name” €"));
+                Assert.Equal("L|1|F\r", records[^1]);
+            }
             data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.IsComplete)), Times.Once);
             timeout.Cancel();
             await run.WaitAsync(TimeSpan.FromSeconds(3));
@@ -115,11 +126,52 @@ public sealed class AstmExchangeTests
         finally { listener.Stop(); }
     }
 
-    private static async Task SendRecordAsync(NetworkStream stream, int number, string record, CancellationToken token)
+    [Fact]
+    public async Task RunAsync_ThermoFisherResultInWindows1252_SavesCommentsBeforeEot()
     {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var saved = new TaskCompletionSource<InstrumentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var data = new Mock<IInstrumentDataService>();
+            data.Setup(service => service.SaveResult(42, It.IsAny<InstrumentResult>()))
+                .Callback<int, InstrumentResult>((_, result) => saved.TrySetResult(result));
+            var options = new ConnectorOptions
+            {
+                Transport = new TransportOptions { Mode = TransportMode.Client, Port = ((IPEndPoint)listener.LocalEndpoint).Port },
+                Instrument = new InstrumentOptions { Id = 42, Profile = InstrumentProfile.ThermoFisherScentific }
+            };
+            await using var connector = new ConnectorRuntime(options, data.Object, NullLoggerFactory.Instance);
+            var run = connector.RunAsync(timeout.Token);
+            using var peer = await listener.AcceptTcpClientAsync(timeout.Token);
+            var stream = peer.GetStream();
+            await WriteControlAsync(stream, ENQ, timeout.Token);
+            Assert.Equal(ACK, await ReadControlAsync(stream, timeout.Token));
+            var records = new[]
+            {
+                "H|\\^&|||1^Analyzer^8.3|||||||P\r", "P|1|PAT\r", "O|1|BAR^0^3^1\r",
+                "R|1|^^^GLU^0|2.4|µmol/l||N||F\r", "C|1|I|“approved” €|G\r", "L|1|N\r"
+            };
+            for (var index = 0; index < records.Length; index++)
+                await SendRecordAsync(stream, index + 1, records[index], timeout.Token, connector.Host.Channel.Encoding);
+            var result = await saved.Task.WaitAsync(timeout.Token);
+            Assert.Equal("µmol/l", result.Units);
+            Assert.Equal("“approved” €", Assert.Single(result.Details!.Comments).Text);
+            await WriteControlAsync(stream, EOT, timeout.Token);
+            timeout.Cancel();
+            await run.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally { listener.Stop(); }
+    }
+
+    private static async Task SendRecordAsync(NetworkStream stream, int number, string record, CancellationToken token, Encoding? encoding = null)
+    {
+        encoding ??= Encoding.Latin1;
         var body = number + record + ETX;
-        var checksum = (Encoding.Latin1.GetBytes(body).Sum(value => (int)value) & 255).ToString("X2");
-        var wire = Encoding.Latin1.GetBytes($"{STX}{body}{checksum}\r\n");
+        var checksum = (encoding.GetBytes(body).Sum(value => (int)value) & 255).ToString("X2");
+        var wire = encoding.GetBytes($"{STX}{body}{checksum}\r\n");
         // Exercise framing independently of TCP packet boundaries.
         await stream.WriteAsync(wire.AsMemory(0, 3), token);
         await stream.WriteAsync(wire.AsMemory(3), token);

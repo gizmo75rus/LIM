@@ -4,10 +4,34 @@ namespace LIM.Connector.Models;
 public sealed record MessageCheckpoint(string Format, string MessageId, int RecordNumber, string Record, bool IsComplete);
 
 public sealed record InstrumentResult(string? PatientId, string? Barcode, string TestCode, string Value,
-    string Units, string ReferenceRange, string AbnormalFlag, string ValueType, string ObservationTime, string RawMessage);
+    string Units, string ReferenceRange, string AbnormalFlag, string ValueType, string ObservationTime, string RawMessage)
+{
+    public ResultDetails? Details { get; init; }
+}
 
 public sealed record QualityControlResult(string Barcode, string Name, string LotNumber, string Mean,
-    string StandardDeviation, string Value, string Units, string Flag, string Rule, string RawMessage);
+    string StandardDeviation, string Value, string Units, string Flag, string Rule, string RawMessage)
+{
+    public string TestCode { get; init; } = "";
+    public string ObservationTime { get; init; } = "";
+    public ResultDetails? Details { get; init; }
+}
+
+/// <summary>Original instrument metadata. Status and comment codes retain their protocol meaning.</summary>
+public sealed record ResultDetails
+{
+    public string Status { get; init; } = "";
+    public string DilutionFactor { get; init; } = "";
+    public string ManualDilution { get; init; } = "";
+    public string SampleType { get; init; } = "";
+    public string Rack { get; init; } = "";
+    public string Position { get; init; } = "";
+    public string OperatorId { get; init; } = "";
+    public string AnalyzerId { get; init; } = "";
+    public IReadOnlyList<InstrumentComment> Comments { get; init; } = Array.Empty<InstrumentComment>();
+}
+
+public sealed record InstrumentComment(string Source, string Text, string Type);
 
 public sealed record Analysis(string AssayNumber, string Code)
 {
@@ -15,7 +39,7 @@ public sealed record Analysis(string AssayNumber, string Code)
 }
 
 public enum PatientGender { Unknown, Female, Male }
-public enum Biomaterial { Unknown, Serum, Urine, WholeBlood, Plasma }
+public enum Biomaterial { Unknown, Serum, Urine, WholeBlood, Plasma, CerebrospinalFluid, OralFluid, HemolyzedBlood, Other }
 
 public sealed class Patient
 {
