@@ -2,7 +2,14 @@ using System.Text;
 
 namespace LIM.Connector.Configuration;
 
-public enum TransportMode { Server, Client }
+/// <summary>The connector's role in the TCP connection, independent of the instrument profile.</summary>
+public enum TransportMode
+{
+    /// <summary>The connector listens for incoming instrument connections.</summary>
+    Server,
+    /// <summary>The connector initiates an outgoing connection to the instrument.</summary>
+    Client
+}
 public enum InstrumentProfile { DefaultAstm, Saphir400, Miura, AU480, Metascan, DefaultHl7, MedicalSystem }
 
 public sealed class TransportOptions

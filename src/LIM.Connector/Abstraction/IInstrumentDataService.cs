@@ -10,8 +10,8 @@ namespace LIM.Connector.Abstraction;
 /// </remarks>
 public interface IInstrumentDataService
 {
-    IReadOnlyList<Analysis> GetAnalyses(int instrumentId, string barcode);
-    IReadOnlyList<MiuraOrder> GetMiuraOrders(int instrumentId);
+    /// <summary>Returns orders assigned to the instrument, optionally restricted to an exact barcode. Null selects all barcodes.</summary>
+    IReadOnlyList<Order> GetOrders(int instrumentId, string? barcode = null);
     bool LinkOrder(Order order);
     IReadOnlyList<TaskResult> GetResultsForExport(int instrumentId);
     void MarkExported(int instrumentId, IReadOnlyCollection<int> resultIds);

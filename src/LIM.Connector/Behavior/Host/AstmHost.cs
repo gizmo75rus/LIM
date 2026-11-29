@@ -8,6 +8,16 @@ namespace LIM.Connector.Behavior.Host;
 
 public class AstmHost : HostBase, IAstmHost
 {
+    private const char STX = '\u0002'; // 0x02 — начало кадра ASTM
+    private const char ETX = '\u0003'; // 0x03 — конец последнего кадра сообщения
+    protected const char EOT = '\u0004'; // 0x04 — завершение передачи
+    protected const char ENQ = '\u0005'; // 0x05 — запрос режима передачи
+    private const char ACK = '\u0006'; // 0x06 — положительное подтверждение
+    private const char NAK = '\u0015'; // 0x15 — отрицательное подтверждение, запрос повтора
+    private const char ETB = '\u0017'; // 0x17 — конец промежуточного кадра
+    private const char CR = '\u000D'; // 0x0D — возврат каретки
+    private const char LF = '\u000A'; // 0x0A — перевод строки, завершение кадра
+
     private readonly AstmOptions _options;
     private readonly object _gate = new();
     private readonly StringBuilder _frame = new();
@@ -35,7 +45,7 @@ public class AstmHost : HostBase, IAstmHost
         }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
-    protected override void OnConnected() => Write("\x06");
+    protected override void OnConnected() => Write(ACK);
     protected override void Reset()
     {
         lock (_gate)
@@ -59,24 +69,24 @@ public class AstmHost : HostBase, IAstmHost
             {
                 if (Status is ChannelStatus.Establishing or ChannelStatus.Sending)
                 {
-                    if (ch is '\x06' or '\x15') _ack?.TrySetResult(ch == '\x06');
+                    if (ch is ACK or NAK) _ack?.TrySetResult(ch == ACK);
                     // Yield to the instrument when both sides request the line.
-                    else if (ch == '\x05') { Reset(); BeginReceive(); }
+                    else if (ch == ENQ) { Reset(); BeginReceive(); }
                     continue;
                 }
-                if (ch == '\x05') { BeginReceive(); continue; }
+                if (ch == ENQ) { BeginReceive(); continue; }
                 if (Status != ChannelStatus.Receiving) continue;
                 _receiveTimer.Change(_options.ReceiveTimeout, Timeout.InfiniteTimeSpan);
-                if (!_readingFrame && ch == '\x04')
+                if (!_readingFrame && ch == EOT)
                 {
                     if (_message.Length != 0) throw new FormatException("Incomplete ASTM intermediate frame sequence.");
                     Reset(); Complete(); continue;
                 }
-                if (ch == '\x02') { _readingFrame = true; _frame.Clear(); }
+                if (ch == STX) { _readingFrame = true; _frame.Clear(); }
                 if (!_readingFrame) continue;
                 _frame.Append(ch);
                 if (_frame.Length > MaxMessageLength) throw new FormatException("ASTM frame exceeds configured limit.");
-                if (ch == '\n') { AcceptFrame(_frame.ToString()); _frame.Clear(); _readingFrame = false; }
+                if (ch == LF) { AcceptFrame(_frame.ToString()); _frame.Clear(); _readingFrame = false; }
             }
         }
     }
@@ -86,7 +96,7 @@ public class AstmHost : HostBase, IAstmHost
         Reset();
         Status = ChannelStatus.Receiving;
         _receiveTimer.Change(_options.ReceiveTimeout, Timeout.InfiniteTimeSpan);
-        Write("\x06");
+        Write(ACK);
     }
 
     protected void ReceiveWithoutHandshake()
@@ -98,24 +108,24 @@ public class AstmHost : HostBase, IAstmHost
 
     private void AcceptFrame(string frame)
     {
-        if (frame.Length < 7 || frame[0] != '\x02' || frame[^2] != '\r' || frame[^1] != '\n'
-            || frame[^5] is not ('\x03' or '\x17') || frame[1] is < '0' or > '7') { Write("\x15"); return; }
+        if (frame.Length < 7 || frame[0] != STX || frame[^2] != CR || frame[^1] != LF
+            || frame[^5] is not (ETX or ETB) || frame[1] is < '0' or > '7') { Write(NAK); return; }
         if (_options.ValidateChecksum && !string.Equals(Checksum(frame.Substring(1, frame.Length - 5), Channel.Encoding), frame.Substring(frame.Length - 4, 2), StringComparison.OrdinalIgnoreCase))
-        { Write("\x15"); return; }
+        { Write(NAK); return; }
         var number = frame[1] - '0';
         if (_lastReceivedFrame == number)
         {
-            Write(frame == _lastFrame ? "\x06" : "\x15");
+            Write(frame == _lastFrame ? ACK : NAK);
             return;
         }
-        if (_lastReceivedFrame >= 0 && number != (_lastReceivedFrame + 1) % 8) { Write("\x15"); return; }
+        if (_lastReceivedFrame >= 0 && number != (_lastReceivedFrame + 1) % 8) { Write(NAK); return; }
         _lastReceivedFrame = number;
         _lastFrame = frame;
         _message.Append(frame.Substring(2, frame.Length - 7));
         _raw.Append(frame);
         if (_message.Length > MaxMessageLength) throw new FormatException("ASTM message exceeds configured limit.");
-        Write("\x06");
-        if (frame[^5] == '\x03')
+        Write(ACK);
+        if (frame[^5] == ETX)
         {
             var message = _message.ToString(); var raw = _raw.ToString();
             _message.Clear(); _raw.Clear();
@@ -154,7 +164,7 @@ public class AstmHost : HostBase, IAstmHost
         {
             for (var i = 0; i <= _options.RetryCount; i++)
             {
-                if (Exchange("\x05", ChannelStatus.Establishing)) { Status = ChannelStatus.Sending; return true; }
+                if (Exchange(ENQ.ToString(), ChannelStatus.Establishing)) { Status = ChannelStatus.Sending; return true; }
             }
             StopSendMode(); return false;
         }
@@ -169,8 +179,8 @@ public class AstmHost : HostBase, IAstmHost
         {
             var length = Math.Min(_options.MaxFrameSize, message.Length - offset);
             var last = offset + length == message.Length;
-            var body = _sendFrame.ToString(CultureInfo.InvariantCulture) + message.Substring(offset, length) + (last ? '\x03' : '\x17');
-            var frame = "\x02" + body + Checksum(body, Channel.Encoding) + "\r\n";
+            var body = _sendFrame.ToString(CultureInfo.InvariantCulture) + message.Substring(offset, length) + (last ? ETX : ETB);
+            var frame = $"{STX}{body}{Checksum(body, Channel.Encoding)}{CR}{LF}";
             var sent = false;
             for (var i = 0; i <= _options.RetryCount && !sent; i++)
             {
@@ -185,7 +195,7 @@ public class AstmHost : HostBase, IAstmHost
 
     public void StopSendMode()
     {
-        try { if (Channel.IsConnected) Write("\x04"); }
+        try { if (Channel.IsConnected) Write(EOT); }
         finally { Reset(); }
     }
 
@@ -211,6 +221,6 @@ public sealed class MetascanHost : AstmHost
         : base(channel, logger, options, maxMessageLength) { }
     protected override void OnConnected()
     {
-        Write("\x05"); Thread.Sleep(250); Write("\x04");
+        Write(ENQ); Thread.Sleep(250); Write(EOT);
     }
 }

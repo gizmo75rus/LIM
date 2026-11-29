@@ -17,7 +17,7 @@ public sealed class AstmMessageHandlerTests
         // Arrange
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.GetAnalyses(42, "232000")).Returns(new[] { new Analysis("1", "GLU") });
+        data.Setup(d => d.GetOrders(42, "232000")).Returns(new[] { new Order { InstrumentId = 42, Barcode = "232000", Analyses = new() { new Analysis("1", "GLU") } } });
         await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
         var query = MessageFixtures.Read("saphir-query.astm");
 
@@ -53,14 +53,14 @@ public sealed class AstmMessageHandlerTests
     }
 
     [Fact]
-    public async Task Receive_MiuraAllQuery_GroupsWorkListByBarcode()
+    public async Task Receive_MiuraAllQuery_ExpandsOrderAnalyses()
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.GetMiuraOrders(42)).Returns(new[]
+        data.Setup(d => d.GetOrders(42, null)).Returns(new[]
         {
-            new MiuraOrder { Barcode = "BAR", AnalysisCode = "GLU", TubeColorId = 3, PatientGender = 1 },
-            new MiuraOrder { Barcode = "BAR", AnalysisCode = "ALT", TubeColorId = 3, PatientGender = 1 }
+            new Order { InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Urine, Patient = new Patient { Gender = PatientGender.Female },
+                Analyses = new() { new Analysis("1", "GLU"), new Analysis("2", "ALT") } }
         });
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
@@ -78,7 +78,7 @@ public sealed class AstmMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.GetAnalyses(42, "705963")).Returns(new[] { new Analysis("030", "GLU"), new Analysis("039", "ALT") });
+        data.Setup(d => d.GetOrders(42, "705963")).Returns(new[] { new Order { InstrumentId = 42, Barcode = "705963", Analyses = new() { new Analysis("030", "GLU"), new Analysis("039", "ALT") } } });
         await using var handler = new AU480MessageHandler(host, NullLogger<AU480MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
         var request = "R 000301 0001" + "705963".PadLeft(20);
 
@@ -110,7 +110,7 @@ public sealed class AstmMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.GetAnalyses(42, "232000")).Callback(host.Disconnect).Returns(new[] { new Analysis("1", "GLU") });
+        data.Setup(d => d.GetOrders(42, "232000")).Callback(host.Disconnect).Returns(new[] { new Order { InstrumentId = 42, Barcode = "232000", Analyses = new() { new Analysis("1", "GLU") } } });
         await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
         var errors = new List<string>(); handler.Error += (_, e) => errors.Add(e);
 

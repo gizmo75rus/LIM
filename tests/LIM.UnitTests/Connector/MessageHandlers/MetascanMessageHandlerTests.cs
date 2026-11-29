@@ -41,7 +41,7 @@ public sealed class MetascanMessageHandlerTests
         var orders = new List<Order>();
         data.Setup(d => d.LinkOrder(It.IsAny<Order>())).Callback<Order>(orders.Add).Returns(true);
         await using var handler = new MetascanMessageHandler(host, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
-        var order1 = OrderRecord("BAR-1", "ORDER-1", "^^^GLU\\^^^GLU");
+        var order1 = OrderRecord("BAR-1", "ORDER-1", "^^^GLU\\GLU");
         var order2 = OrderRecord("BAR-2", "ORDER-2", "^^^ALT");
 
         host.Receive("H|header\rP|1|PAT-1|||Last^First||19900101|M\r" + order1 + "P|2|PAT-2|||Other^Name|||F\r" + order2 + "L|1|N\r");
@@ -52,8 +52,34 @@ public sealed class MetascanMessageHandlerTests
         Assert.Equal("PAT-1", orders[0].Patient.ExternalId);
         Assert.Equal("PAT-2", orders[1].Patient.ExternalId);
         Assert.Equal("BAR-2", orders[1].Barcode);
-        Assert.Single(orders[0].Analysis);
+        Assert.Equal("GLU", Assert.Single(orders[0].Analyses).Code);
+        Assert.Equal("ALT", Assert.Single(orders[1].Analyses).Code);
+        Assert.Equal(Biomaterial.Serum, orders[0].Biomaterial);
+        Assert.Equal(PatientGender.Male, orders[0].Patient.Gender);
+        Assert.Equal(PatientGender.Female, orders[1].Patient.Gender);
         Assert.Equal(new DateTime(1990, 1, 1), orders[0].Patient.BirthDate);
+    }
+
+    [Fact]
+    public async Task Receive_ImportedOrder_UsesSameModelForWorkListResponse()
+    {
+        var input = new TestHost();
+        var output = new TestHost();
+        var orders = new List<Order>();
+        var data = new Mock<IInstrumentDataService>();
+        data.Setup(d => d.LinkOrder(It.IsAny<Order>())).Callback<Order>(orders.Add).Returns(true);
+        data.Setup(d => d.GetOrders(42, null)).Returns(orders);
+        await using var metascan = new MetascanMessageHandler(input, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        await using var miura = new MiuraMessageHandler(output, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+
+        input.Receive("H|header\rP|1|PAT|||Last^First|||F\r" + OrderRecord("BAR", "ORDER", "^^^GLU") + "L|1|N\r");
+        input.Complete();
+        await metascan.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        output.Receive("H|header\rQ|1|ALL\rL|1|N\r"); output.Complete();
+        await miura.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(42, Assert.Single(orders).InstrumentId);
+        Assert.Contains(output.Sent, record => record.StartsWith("O|1|BAR|BAR|^^^GLU|") && record.Contains("|S|||F|"));
     }
 
     private static string OrderRecord(string barcode, string number, string analyses)

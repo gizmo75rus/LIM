@@ -5,10 +5,10 @@ using Microsoft.Extensions.Logging;
 
 namespace LIM.Connector.Core;
 
-/// <summary>One active instrument connection at a time, matching the V3 driver.</summary>
-public sealed class TcpChannelServerV3 : AbstractTcpChannel
+/// <summary>Runs the connector as a TCP server, accepting one active instrument connection at a time.</summary>
+public sealed class TcpChannelServer : AbstractTcpChannel
 {
-    public TcpChannelServerV3(TransportOptions options, ILogger<TcpChannelServerV3> logger) : base(options, logger) { }
+    public TcpChannelServer(TransportOptions options, ILogger<TcpChannelServer> logger) : base(options, logger) { }
 
     protected override async Task RunCoreAsync(CancellationToken ct)
     {

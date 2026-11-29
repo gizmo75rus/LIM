@@ -6,6 +6,9 @@ namespace LIM.Connector.Behavior.Host;
 
 public sealed class BeckmanCoulterHost : HostBase
 {
+    private const char STX = '\u0002'; // 0x02 — начало сообщения Beckman Coulter
+    private const char ETX = '\u0003'; // 0x03 — конец сообщения Beckman Coulter
+
     private readonly StringBuilder _buffer = new();
     private bool _inFrame;
     public BeckmanCoulterHost(ITransportChannel channel, ILogger<BeckmanCoulterHost> logger, int maxMessageLength = 1024 * 1024)
@@ -15,13 +18,13 @@ public sealed class BeckmanCoulterHost : HostBase
     {
         foreach (var ch in data)
         {
-            if (ch == '\x02') { _buffer.Clear(); _inFrame = true; continue; }
+            if (ch == STX) { _buffer.Clear(); _inFrame = true; continue; }
             if (!_inFrame) continue;
-            if (ch == '\x03')
+            if (ch == ETX)
             {
                 var message = _buffer.ToString();
                 Reset();
-                Publish(message, "\x02" + message + "\x03");
+                Publish(message, $"{STX}{message}{ETX}");
                 continue;
             }
             _buffer.Append(ch);

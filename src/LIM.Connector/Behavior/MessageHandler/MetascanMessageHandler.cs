@@ -77,19 +77,36 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
                 var name = fields[5].Split('^');
                 patient = new Patient { ExternalId = fields[2], LastName = name[0], FirstName = name.Length > 1 ? name[^1] : null,
                     BirthDate = DateTime.TryParseExact(fields[7], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var birth) ? birth : null,
-                    Gender = fields[8] == "M" ? 2 : fields[8] == "F" ? 1 : null };
+                    Gender = fields[8] == "M" ? PatientGender.Male : fields[8] == "F" ? PatientGender.Female : PatientGender.Unknown };
             }
             if (fields[0] != "O") continue;
             if (patient == null || fields.Length < 26 || fields[2].Length == 0 || fields[4].Length == 0)
                 throw new FormatException("Incomplete Metascan order.");
             var date = fields[7].Length == 0 ? DateTime.Today : DateTime.ParseExact(fields[7][..Math.Min(8, fields[7].Length)], "yyyyMMdd", CultureInfo.InvariantCulture);
             var order = new Order { InstrumentId = Instrument.Id, Patient = patient, Barcode = fields[2].Trim(), Date = date,
-                Number = fields[3].Length == 0 ? $"{patient.ExternalId}_{date:yyyyMMdd}" : fields[3].Trim(), Biomaterial = fields[15], Type = fields[25],
-                Analysis = fields[4].Split('\\').Distinct().ToList() };
+                Number = fields[3].Length == 0 ? $"{patient.ExternalId}_{date:yyyyMMdd}" : fields[3].Trim(), Biomaterial = ParseBiomaterial(fields[15]), Type = fields[25],
+                Analyses = fields[4].Split('\\').Select(ParseAnalysis).Distinct().ToList() };
             if (!Data.LinkOrder(order)) throw new IOException("LIS rejected the Metascan order.");
         }
         // Result packets are already recorded by the base result handler.
         if (!message.IsResult) foreach (var raw in message.RawData) SaveRaw(raw, message.RemoteAddress);
+    }
+
+    private static Biomaterial ParseBiomaterial(string value) => value.Trim().ToUpperInvariant() switch
+    {
+        "SERUM" => Biomaterial.Serum,
+        "URINE" => Biomaterial.Urine,
+        "BLOOD" => Biomaterial.WholeBlood,
+        "PLASMA" => Biomaterial.Plasma,
+        _ => Biomaterial.Unknown
+    };
+
+    private static Analysis ParseAnalysis(string value)
+    {
+        var components = value.Split('^');
+        var code = (components.Length > 3 ? components[3] : components[0]).Trim();
+        if (code.Length == 0) throw new FormatException("Metascan order contains an empty analysis code.");
+        return new Analysis("", code);
     }
 
     public override async ValueTask DisposeAsync()

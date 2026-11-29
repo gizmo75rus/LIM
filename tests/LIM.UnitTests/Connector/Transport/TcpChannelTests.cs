@@ -92,7 +92,7 @@ public sealed class TcpChannelTests
         var port = ((IPEndPoint)reservation.LocalEndpoint).Port;
         reservation.Stop();
         using var stop = new CancellationTokenSource(TestTimeout);
-        await using var channel = new TcpChannelServerV3(new TransportOptions { Port = port }, NullLogger<TcpChannelServerV3>.Instance);
+        await using var channel = new TcpChannelServer(new TransportOptions { Port = port }, NullLogger<TcpChannelServer>.Instance);
         var firstData = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondData = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         channel.DataReceived += (_, e) => { if (!firstData.TrySetResult(e.Data)) secondData.TrySetResult(e.Data); };

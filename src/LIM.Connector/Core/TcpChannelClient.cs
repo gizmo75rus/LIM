@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace LIM.Connector.Core;
 
+/// <summary>Runs the connector as a TCP client, connecting to the instrument and reconnecting after disconnects.</summary>
 public sealed class TcpChannelClient : AbstractTcpChannel
 {
     public TcpChannelClient(TransportOptions options, ILogger<TcpChannelClient> logger) : base(options, logger) { }

@@ -25,7 +25,7 @@ public sealed class Connector : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(loggerFactory);
         options.Validate();
         ITransportChannel channel = options.Transport.Mode == TransportMode.Server
-            ? new TcpChannelServerV3(options.Transport, loggerFactory.CreateLogger<TcpChannelServerV3>())
+            ? new TcpChannelServer(options.Transport, loggerFactory.CreateLogger<TcpChannelServer>())
             : new TcpChannelClient(options.Transport, loggerFactory.CreateLogger<TcpChannelClient>());
         var maxLength = options.Transport.MaxMessageLength;
         Host = options.Instrument.Profile switch

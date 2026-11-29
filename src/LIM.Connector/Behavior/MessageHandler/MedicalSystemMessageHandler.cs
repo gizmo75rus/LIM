@@ -178,9 +178,9 @@ namespace LIM.Connector.Behavior.MessageHandler
             }
 
             Logger.LogTrace("Requesting tests for barcode {Barcode}", barcode);
-            var codes = Data.GetAnalyses(Instrument.Id, barcode);
+            var codes = Data.GetOrders(Instrument.Id, barcode).SelectMany(order => order.Analyses).ToList();
 
-            if (codes == null || codes.Count == 0)
+            if (codes.Count == 0)
             {
                 SendDsrNotFound(controlId, "Unknown key identifier");
                 return;

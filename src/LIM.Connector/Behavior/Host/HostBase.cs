@@ -47,6 +47,7 @@ public abstract class HostBase : IHost
     protected void Complete() => TransmissionCompleted?.Invoke(this, EventArgs.Empty);
     protected void ReportError(string message) => Error?.Invoke(this, message);
     protected void Write(string data) => Channel.WriteAsync(data).AsTask().GetAwaiter().GetResult();
+    protected void Write(char controlCharacter) => Write(controlCharacter.ToString());
     public virtual void SendMessage(string message) => Write(message);
     public Task RunAsync(CancellationToken cancellationToken = default) => Channel.RunAsync(cancellationToken);
     public void Disconnect() => Channel.Disconnect();

@@ -72,7 +72,7 @@ public sealed class Hl7MessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.GetAnalyses(42, "BAR-1")).Returns(new[] { new Analysis("1", "GLU") });
+        data.Setup(d => d.GetOrders(42, "BAR-1")).Returns(new[] { new Order { InstrumentId = 42, Barcode = "BAR-1", Analyses = new() { new Analysis("1", "GLU") } } });
         await using var handler = new MedicalSystemMessageHandler(host, NullLogger<MedicalSystemMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
         host.Receive(MessageFixtures.Read("medical-query.hl7"));
@@ -90,7 +90,7 @@ public sealed class Hl7MessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>();
-        data.Setup(d => d.GetAnalyses(42, "BAR-1")).Returns(Array.Empty<Analysis>());
+        data.Setup(d => d.GetOrders(42, "BAR-1")).Returns(Array.Empty<Order>());
         await using var handler = new MedicalSystemMessageHandler(host, NullLogger<MedicalSystemMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
         host.Receive(MessageFixtures.Read("medical-query.hl7"));
