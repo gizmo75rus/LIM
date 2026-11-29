@@ -4,7 +4,7 @@ using LIM.Connector.Events;
 using LIM.Connector.Models;
 using Microsoft.Extensions.Logging;
 
-namespace LIM.Connector.Behavior.MessageHandler;
+namespace LIM.Connector.Core;
 
 public abstract class Hl7MessageHandlerBase : MessageHandlerBase
 {
@@ -76,28 +76,5 @@ public abstract class Hl7MessageHandlerBase : MessageHandlerBase
     {
         Host.MessageReceived -= Received;
         await base.DisposeAsync().ConfigureAwait(false);
-    }
-}
-
-public sealed class Hl7MessageHandler : Hl7MessageHandlerBase
-{
-    public Hl7MessageHandler(IHost host, ILogger<Hl7MessageHandler> logger, InstrumentOptions instrument, IInstrumentDataService data)
-        : base(host, logger, instrument, data) { }
-    protected override void ProcessOru(string[] segments, char fieldSep, string raw, string controlId, string msh16)
-    {
-        string? patient = null, barcode = null;
-        foreach (var segment in segments)
-        {
-            var f = segment.Split(fieldSep);
-            switch (f[0])
-            {
-                case "PID": patient = FirstComponent(GetField(f, 3)); break;
-                case "OBR": barcode = FirstComponent(GetField(f, 3)); break;
-                case "OBX":
-                    Data.SaveResult(Instrument.Id, new InstrumentResult(patient, barcode, GetField(f, 3), GetField(f, 5), GetField(f, 6), GetField(f, 7), GetField(f, 8), GetField(f, 2), GetField(f, 14), raw));
-                    break;
-            }
-        }
-        SaveRaw(raw);
     }
 }

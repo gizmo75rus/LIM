@@ -2,6 +2,7 @@ using LIM.Connector.Abstraction;
 using LIM.Connector.Configuration;
 using LIM.Connector.Events;
 using LIM.Connector.Protocols.Astm;
+using LIM.Connector.Core;
 using Microsoft.Extensions.Logging;
 
 namespace LIM.Connector.Behavior.Host;

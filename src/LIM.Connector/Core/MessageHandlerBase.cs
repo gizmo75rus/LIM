@@ -3,7 +3,7 @@ using LIM.Connector.Abstraction;
 using LIM.Connector.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace LIM.Connector.Behavior.MessageHandler;
+namespace LIM.Connector.Core;
 
 /// <summary>One ordered consumer per instrument. Transport callbacks never wait for LIS calls or protocol ACKs.</summary>
 public abstract class MessageHandlerBase : IMessageHandler

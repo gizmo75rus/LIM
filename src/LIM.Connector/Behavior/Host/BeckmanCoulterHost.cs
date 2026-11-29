@@ -1,5 +1,6 @@
 using System.Text;
 using LIM.Connector.Abstraction;
+using LIM.Connector.Core;
 using Microsoft.Extensions.Logging;
 
 namespace LIM.Connector.Behavior.Host;

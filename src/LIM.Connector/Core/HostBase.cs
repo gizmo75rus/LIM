@@ -3,7 +3,7 @@ using LIM.Connector.Events;
 using Microsoft.Extensions.Logging;
 using System.Text;
 
-namespace LIM.Connector.Behavior.Host;
+namespace LIM.Connector.Core;
 
 public abstract class HostBase : IHost
 {
