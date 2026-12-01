@@ -20,6 +20,8 @@ public sealed class AstmExchangeTests
     [InlineData(TransportMode.Server, InstrumentProfile.Saphir400)]
     [InlineData(TransportMode.Client, InstrumentProfile.ThermoFisherScentific)]
     [InlineData(TransportMode.Server, InstrumentProfile.ThermoFisherScentific)]
+    [InlineData(TransportMode.Client, InstrumentProfile.Miura)]
+    [InlineData(TransportMode.Server, InstrumentProfile.Miura)]
     public async Task RunAsync_BarcodeQueryOverTcp_CompletesOneNegotiatedReply(TransportMode mode, InstrumentProfile profile)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -30,7 +32,7 @@ public sealed class AstmExchangeTests
         try
         {
             var data = new Mock<IInstrumentDataService>();
-            data.Setup(service => service.GetOrders(42, "BAR")).Returns(new[] { new Order { Barcode = "BAR", Patient = new Patient { ExternalId = "PAT", LastName = "“Name” €" }, Analyses = new() { new Analysis("1", "GLU") } } });
+            data.Setup(service => service.GetOrders(42, "BAR")).Returns(new[] { new Order { Barcode = "BAR", Patient = new Patient { ExternalId = "PAT", LastName = "“Name” €" }, Analyses = new() { new Analysis("1", profile == InstrumentProfile.Miura ? "f7" : "GLU") } } });
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = mode, Port = port },
@@ -45,9 +47,15 @@ public sealed class AstmExchangeTests
 
             await WriteControlAsync(stream, ENQ, timeout.Token);
             Assert.Equal(ACK, await ReadControlAsync(stream, timeout.Token));
-            await SendRecordAsync(stream, 1, "H|\\^&|QUERY-1\r", timeout.Token);
-            await SendRecordAsync(stream, 2, profile == InstrumentProfile.Saphir400 ? "Q|1|^BAR\r" : "Q|1|^BAR^3^1||^^^ALL||||||||O\r", timeout.Token);
-            await SendRecordAsync(stream, 3, "L|1|N\r", timeout.Token);
+            var query = profile switch
+            {
+                InstrumentProfile.Saphir400 => "Q|1|^BAR\r",
+                InstrumentProfile.Miura => "Q|1|BAR||ALL||||||||O",
+                _ => "Q|1|^BAR^3^1||^^^ALL||||||||O\r"
+            };
+            await SendRecordAsync(stream, 1, profile == InstrumentProfile.Miura ? "H|\\^&|QUERY-1" : "H|\\^&|QUERY-1\r", timeout.Token);
+            await SendRecordAsync(stream, 2, query, timeout.Token);
+            await SendRecordAsync(stream, 3, profile == InstrumentProfile.Miura ? "L|1|N" : "L|1|N\r", timeout.Token);
             await WriteControlAsync(stream, EOT, timeout.Token);
 
             Assert.Equal(ENQ, await ReadControlAsync(stream, timeout.Token));
@@ -70,6 +78,12 @@ public sealed class AstmExchangeTests
             {
                 Assert.Contains(records, record => record.StartsWith("O|1|BAR|0|^^^1^GLU^0|"));
                 Assert.Equal("L|1|N\r", records[^1]);
+            }
+            else if (profile == InstrumentProfile.Miura)
+            {
+                Assert.Contains(records, record => record.StartsWith("O|1|BAR||^^^f7|"));
+                Assert.All(records, record => Assert.DoesNotContain('\r', record));
+                Assert.Equal("L|1|N", records[^1]);
             }
             else
             {

@@ -24,6 +24,7 @@ public sealed record ResultDetails
     public string DilutionFactor { get; init; } = "";
     public string ManualDilution { get; init; } = "";
     public string SampleType { get; init; } = "";
+    public string PatientType { get; init; } = "";
     public string Rack { get; init; } = "";
     public string Position { get; init; } = "";
     public string OperatorId { get; init; } = "";

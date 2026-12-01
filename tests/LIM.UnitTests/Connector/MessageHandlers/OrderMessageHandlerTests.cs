@@ -54,7 +54,7 @@ public sealed class OrderMessageHandlerTests
     [Theory]
     [InlineData(Biomaterial.Serum, PatientGender.Female, "S", "F")]
     [InlineData(Biomaterial.Urine, PatientGender.Male, "U", "M")]
-    [InlineData(Biomaterial.Unknown, PatientGender.Unknown, "S", "M")]
+    [InlineData(Biomaterial.Unknown, PatientGender.Unknown, "S", "U")]
     public async Task Receive_MiuraQuery_MapsCommonOrderValuesToProtocol(Biomaterial material, PatientGender gender, string expectedMaterial, string expectedGender)
     {
         var host = new TestHost();
@@ -62,11 +62,11 @@ public sealed class OrderMessageHandlerTests
         data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
         data.Setup(d => d.GetOrders(73, null)).Returns(new[]
         {
-            new Order { InstrumentId = 73, Barcode = "BAR", Biomaterial = material, Patient = new Patient { Gender = gender }, Analyses = new() { new Analysis("1", "GLU") } }
+            new Order { InstrumentId = 73, Barcode = "BAR", Biomaterial = material, Patient = new Patient { Gender = gender }, Analyses = new() { new Analysis("1", "f7") } }
         });
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 73 }, data.Object);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         var record = Assert.Single(host.Sent, message => message.StartsWith("O|"));
@@ -84,18 +84,18 @@ public sealed class OrderMessageHandlerTests
         data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
         data.Setup(d => d.GetOrders(42, null)).Returns(new[]
         {
-            new Order { Id = "ORDER-1", InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Serum, Analyses = new() { new Analysis("1", "GLU") } },
-            new Order { Id = "ORDER-2", InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Urine, Analyses = new() { new Analysis("2", "ALT") } }
+            new Order { Id = "ORDER-1", InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Serum, Analyses = new() { new Analysis("1", "f7") } },
+            new Order { Id = "ORDER-2", InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Urine, Analyses = new() { new Analysis("2", "f1") } }
         });
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(new[] { "P|1|\r", "P|2|\r" }, host.Sent.Where(message => message.StartsWith("P|")));
-        Assert.All(host.Sent.Where(message => message.StartsWith("O|")), record => Assert.StartsWith("O|1|BAR|BAR|", record));
-        Assert.Contains(host.Sent, record => record.Contains("^^^GLU") && record.Split('|')[15] == "S");
-        Assert.Contains(host.Sent, record => record.Contains("^^^ALT") && record.Split('|')[15] == "U");
+        Assert.All(host.Sent.Where(message => message.StartsWith("O|")), record => Assert.StartsWith("O|1|BAR||", record));
+        Assert.Contains(host.Sent, record => record.Contains("^^^f7") && record.Split('|')[15] == "S");
+        Assert.Contains(host.Sent, record => record.Contains("^^^f1") && record.Split('|')[15] == "U");
         data.VerifyAll();
     }
 
@@ -110,12 +110,12 @@ public sealed class OrderMessageHandlerTests
         data.Setup(d => d.GetOrders(42, null)).Returns(hasOrder ? new[] { new Order { InstrumentId = 42, Barcode = "BAR" } } : Array.Empty<Order>());
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(2, host.Sent.Count);
         Assert.StartsWith("H|", host.Sent.First());
-        Assert.Equal("L|1|N\r", host.Sent.Last());
+        Assert.Equal("L|1|I\r", host.Sent.Last());
         data.VerifyAll();
     }
 
@@ -127,12 +127,12 @@ public sealed class OrderMessageHandlerTests
         data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
         data.Setup(d => d.GetOrders(42, null)).Returns(new[]
         {
-            new Order { InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.WholeBlood, Analyses = new() { new Analysis("1", "GLU") } }
+            new Order { InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.WholeBlood, Analyses = new() { new Analysis("1", "f7") } }
         });
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
         var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Empty(host.Sent);

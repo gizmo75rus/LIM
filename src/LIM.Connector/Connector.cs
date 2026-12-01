@@ -30,19 +30,19 @@ public sealed class Connector : IAsyncDisposable
             ? new TcpChannelServer(transport, loggerFactory.CreateLogger<TcpChannelServer>())
             : new TcpChannelClient(transport, loggerFactory.CreateLogger<TcpChannelClient>());
         var maxLength = options.Transport.MaxMessageLength;
+        var astm = options.Instrument.Profile == InstrumentProfile.Miura ? options.Miura.ConfigureAstm(options.Astm) : options.Astm;
         Host = options.Instrument.Profile switch
         {
-            InstrumentProfile.Miura => new MiuraHost(channel, loggerFactory.CreateLogger<MiuraHost>(), options.Astm, maxLength),
             InstrumentProfile.Metascan => new MetascanHost(channel, loggerFactory.CreateLogger<MetascanHost>(), options.Astm, maxLength),
             InstrumentProfile.AU480 => new BeckmanCoulterHost(channel, loggerFactory.CreateLogger<BeckmanCoulterHost>(), maxLength),
             InstrumentProfile.DefaultHl7 or InstrumentProfile.MedicalSystem => new MllpHost(channel, loggerFactory.CreateLogger<MllpHost>(), maxLength),
-            _ => new AstmHost(channel, loggerFactory.CreateLogger<AstmHost>(), options.Astm, maxLength)
+            _ => new AstmHost(channel, loggerFactory.CreateLogger<AstmHost>(), astm, maxLength)
         };
         var instrument = options.Instrument;
         Handler = instrument.Profile switch
         {
             InstrumentProfile.Saphir400 => new Saphir400MessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<Saphir400MessageHandler>(), instrument, data, maxLength),
-            InstrumentProfile.Miura => new MiuraMessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<MiuraMessageHandler>(), instrument, data, maxLength),
+            InstrumentProfile.Miura => new MiuraMessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<MiuraMessageHandler>(), instrument, data, maxLength, options.Miura),
             InstrumentProfile.AU480 => new AU480MessageHandler(Host, loggerFactory.CreateLogger<AU480MessageHandler>(), instrument, data),
             InstrumentProfile.Metascan => new MetascanMessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<MetascanMessageHandler>(), instrument, data, maxLength),
             InstrumentProfile.DefaultHl7 => new Hl7MessageHandler(Host, loggerFactory.CreateLogger<Hl7MessageHandler>(), instrument, data),

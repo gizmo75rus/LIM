@@ -485,16 +485,18 @@ public sealed class AstmHostTests
     }
 
     [Fact]
-    public async Task Connect_MiuraProfile_ReceivesRecordWithoutEnquiry()
+    public async Task Connect_MiuraProfile_RequiresEnquiryBeforeRecord()
     {
         var channel = new TestTransportChannel();
-        await using var host = new MiuraHost(channel, NullLogger<MiuraHost>.Instance);
+        await using var host = Create(channel, options: new MiuraOptions().ConfigureAstm(new()));
         var records = new List<string>(); host.MessageReceived += (_, args) => records.Add(args.Data);
 
-        channel.Receive(Frame(1, "H|one\r") + EOT); await host.FlushAsync();
+        channel.Receive(Frame(1, "H|one") + EOT); await host.FlushAsync();
+        Assert.Empty(records); Assert.Empty(channel.Sent);
+        channel.Receive(ENQ + Frame(1, "H|one") + EOT); await host.FlushAsync();
 
         Assert.Equal(new[] { "H|one\r" }, records);
-        Assert.Equal(ACK.ToString(), Assert.Single(channel.Sent));
+        Assert.Equal(new[] { ACK.ToString(), ACK.ToString() }, channel.Sent);
     }
 
     [Fact]

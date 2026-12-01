@@ -14,7 +14,7 @@ public sealed class ConnectorTests
     [Theory]
     [InlineData(InstrumentProfile.DefaultAstm, typeof(AstmHost), typeof(AstmMessageHandler))]
     [InlineData(InstrumentProfile.Saphir400, typeof(AstmHost), typeof(Saphir400MessageHandler))]
-    [InlineData(InstrumentProfile.Miura, typeof(MiuraHost), typeof(MiuraMessageHandler))]
+    [InlineData(InstrumentProfile.Miura, typeof(AstmHost), typeof(MiuraMessageHandler))]
     [InlineData(InstrumentProfile.AU480, typeof(BeckmanCoulterHost), typeof(AU480MessageHandler))]
     [InlineData(InstrumentProfile.Metascan, typeof(MetascanHost), typeof(MetascanMessageHandler))]
     [InlineData(InstrumentProfile.DefaultHl7, typeof(MllpHost), typeof(Hl7MessageHandler))]
@@ -47,7 +47,7 @@ public sealed class ConnectorTests
         var options = new ConnectorOptions { Instrument = new InstrumentOptions { Profile = InstrumentProfile.ThermoFisherScentific } };
         await using var connector = new ConnectorRuntime(options, Mock.Of<IInstrumentDataService>(), NullLoggerFactory.Instance);
         Assert.Equal(1252, connector.Host.Channel.Encoding.CodePage);
-        Assert.Equal(new byte[] { 0x80, 0x93, 0x94 }, connector.Host.Channel.Encoding.GetBytes("€“”"));
+        Assert.Equal(new byte[] { 0x80, 0x93, 0x94 }, connector.Host.Channel.Encoding.GetBytes("\u20AC\u201C\u201D"));
         Assert.Equal(28591, options.Transport.Encoding.CodePage);
     }
 }

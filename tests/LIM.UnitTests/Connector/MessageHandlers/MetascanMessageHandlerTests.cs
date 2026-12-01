@@ -84,14 +84,14 @@ public sealed class MetascanMessageHandlerTests
         await using var metascan = new MetascanMessageHandler(input, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
         await using var miura = new MiuraMessageHandler(output, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
-        input.Receive("H|\\^&|header\rP|1|PAT|||Last^First|||F\r" + OrderRecord("BAR", "ORDER", "^^^GLU") + "L|1|N\r");
+        input.Receive("H|\\^&|header\rP|1|PAT|||Last^First|||F\r" + OrderRecord("BAR", "ORDER", "^^^f7") + "L|1|N\r");
         input.Complete();
         await metascan.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
-        output.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); output.Complete();
+        output.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); output.Complete();
         await miura.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(42, Assert.Single(orders).InstrumentId);
-        Assert.Contains(output.Sent, record => record.StartsWith("O|1|BAR|BAR|^^^GLU|") && record.Contains("|S|||F|"));
+        Assert.Contains(output.Sent, record => record.StartsWith("O|1|BAR||^^^f7|") && record.Contains("|S|||F|"));
     }
 
     private static string OrderRecord(string barcode, string number, string analyses)

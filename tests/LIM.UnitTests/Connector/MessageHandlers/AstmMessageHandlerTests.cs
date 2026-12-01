@@ -63,16 +63,16 @@ public sealed class AstmMessageHandlerTests
         data.Setup(d => d.GetOrders(42, null)).Returns(new[]
         {
             new Order { InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Urine, Patient = new Patient { Gender = PatientGender.Female },
-                Analyses = new() { new Analysis("1", "GLU"), new Analysis("2", "ALT") } }
+                Analyses = new() { new Analysis("1", "f7"), new Analysis("2", "f1") } }
         });
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Single(host.Sent, s => s.StartsWith("P|"));
         Assert.Equal(2, host.Sent.Count(s => s.StartsWith("O|")));
-        Assert.Contains(host.Sent, s => s.Contains("^^^GLU") && s.Contains("|U|||F|"));
+        Assert.Contains(host.Sent, s => s.Contains("^^^f7") && s.Contains("|U|||F|"));
         data.VerifyAll();
     }
 

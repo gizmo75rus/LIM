@@ -1,0 +1,13 @@
+H: <ENQ>
+M: <ACK>
+H: <STX>1H|\^&|||HOST-1|||||||P||<ETX>94<CR><LF>
+M: <ACK>
+H: <STX>2P|1|<ETX>AE<CR><LF>
+M: <ACK>
+H: <STX>3O|1|6549909368||^^^f7|R|20110922105919|||||N||||S|||M|||||||O|||||<ETX>69<CR><LF>
+M: <ACK>
+H: <STX>4O|2|6549909368||^^^f1|R|20110922105919|||||N||||S|||M|||||||O|||||<ETX>65<CR><LF>
+M: <ACK>
+H: <STX>5L|1|N<ETX>FB<CR><LF>
+M: <ACK>
+H: <EOT>

@@ -73,15 +73,18 @@ Checksum проверяется до декодирования текста п�
 
 ## Совместимость приборов
 
-`MiuraHost` и `MetascanHost` находятся в отдельных файлах и настраивают тот же автомат через `AstmCompatibilityOptions`.
+Miura использует общий `AstmHost` с настройками профиля в `MiuraOptions`; `MetascanHost` настраивает тот же автомат через `AstmCompatibilityOptions`.
 
 | Параметр | Стандартный режим | Назначение исключения |
 | --- | --- | --- |
-| ReceiveWithoutEnquiry | false | Miura: начать приём сразу после подключения |
+| ReceiveWithoutEnquiry | false | Явное исключение для устройств без ENQ; Miura Rev F его не использует |
 | InitializeWithEnquiryAndEot | false | Metascan: стартовая ENQ, отменяемая задержка, EOT |
 | InitializationDelay | 250 мс, применяется только с предыдущим флагом | Задержка стартовой последовательности Metascan |
 | SendIdleAcknowledgment | false | Metascan: ACK при пустом наборе экспорта, только когда линия свободна |
 | AllowMultipleRecordsPerMessage | false | Явно согласованное объединение нескольких записей в одном сообщении LIS01 |
+| RecordTermination | CarriageReturn | FrameEnd у Miura Rev F: ETX завершает запись без внутреннего CR; логический CR добавляется после проверки wire-байтов |
+| SingleFrameRecords | false | Miura: одна запись в одном кадре, ETB отклоняется, предел payload 2041 байт |
+| KeepAliveMode | Disabled | Miura: Echo либо Ignore для SYN 0x16 между кадрами; без изменения сроков или подтверждения кадра |
 | ValidateChecksum в AstmOptions | true | Отключение только как документированное исключение прибора; структура и hex-форма хвоста всё равно проверяются |
 
 ## Сохранение LIS02 и восстановление
