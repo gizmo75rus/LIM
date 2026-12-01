@@ -23,7 +23,7 @@ public sealed class Saphir400MessageHandler : AstmMessageHandlerBase
             if (!fields[2].Contains(message.ComponentDelimiter)) continue;
             var barcode = fields[2].Split(message.ComponentDelimiter)[^1].Trim();
             if (barcode.Length == 0) continue;
-            var analyses = Data.GetOrders(Instrument.Id, barcode).SelectMany(order => order.Analyses).ToList();
+            var analyses = Data.GetOrders(ConsumerInstrumentId, barcode).SelectMany(order => order.Analyses).ToList();
             records.Add($"P|{patientNumber++}");
             if (analyses.Count == 0)
             {

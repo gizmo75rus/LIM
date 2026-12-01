@@ -36,7 +36,7 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
         var allTests = selector == "ALL";
         var code = allTests ? "" : TestCode(selector, message.ComponentDelimiter);
         var allSamples = sample == "ALL";
-        var orders = Data.GetOrders(Instrument.Id, allSamples ? null : sample);
+        var orders = Data.GetOrders(ConsumerInstrumentId, allSamples ? null : sample);
         var records = new List<string> { Header() };
         var patientNumber = 0;
         foreach (var order in orders.Where(order => allSamples || order.Barcode == sample))
@@ -130,13 +130,13 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
             };
             if (Field(result.Order, 12) == "Q")
             {
-                Data.SaveQualityControl(Instrument.Id, new QualityControlResult(result.Barcode, result.Barcode, "", "", "",
+                Data.SaveQualityControl(ConsumerInstrumentId, new QualityControlResult(result.Barcode, result.Barcode, "", "", "",
                     Field(result.Fields, 4), Field(result.Fields, 5), Field(result.Fields, 7), "", rawMessage)
                 { TestCode = result.Code, ObservationTime = Field(result.Fields, 13), Details = details });
             }
             else
             {
-                Data.SaveResult(Instrument.Id, new InstrumentResult(result.PatientId, result.Barcode, result.Code,
+                Data.SaveResult(ConsumerInstrumentId, new InstrumentResult(result.PatientId, result.Barcode, result.Code,
                     Field(result.Fields, 4), Field(result.Fields, 5), Field(result.Fields, 6), Field(result.Fields, 7),
                     "", Field(result.Fields, 13), rawMessage)
                 { Details = details });

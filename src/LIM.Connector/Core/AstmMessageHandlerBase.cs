@@ -89,7 +89,7 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
 
             // LIS02 §4.2 permits saving more frequently than hierarchy changes. One atomic record
             // checkpoint avoids losing acknowledged data even if the later L/EOT never arrives.
-            Data.SaveCheckpoint(Instrument.Id, new MessageCheckpoint("LIS02", _current.Id, _current.Records.Count + 1, record + CR, type == 'L'));
+            Data.SaveCheckpoint(ConsumerInstrumentId, new MessageCheckpoint("LIS02", _current.Id, _current.Records.Count + 1, record + CR, type == 'L'));
             _current.Records.Add(record);
             foreach (var frame in _partialRaw) if (!_current.RawData.Contains(frame)) _current.RawData.Add(frame);
             if (!_current.RawData.Contains(raw)) _current.RawData.Add(raw);

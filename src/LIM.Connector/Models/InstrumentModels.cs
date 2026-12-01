@@ -54,7 +54,7 @@ public sealed class Patient
 public sealed class Order
 {
     public string? Id { get; set; }
-    public int InstrumentId { get; set; }
+    public Guid ConsumerInstrumentId { get; set; }
     public string Number { get; set; } = "";
     public DateTime Date { get; set; }
     public string Barcode { get; set; } = "";

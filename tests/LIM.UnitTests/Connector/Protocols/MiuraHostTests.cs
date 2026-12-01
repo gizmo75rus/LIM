@@ -25,8 +25,8 @@ public sealed class MiuraHostTests
         await using var host = Create(channel);
         var data = new Mock<IInstrumentDataService>();
         var results = new List<InstrumentResult>();
-        data.Setup(service => service.SaveResult(42, It.IsAny<InstrumentResult>())).Callback<int, InstrumentResult>((_, result) => results.Add(result));
-        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(service => service.SaveResult(ConsumerInstrumentIds.Primary, It.IsAny<InstrumentResult>())).Callback<Guid, InstrumentResult>((_, result) => results.Add(result));
+        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
         var exchange = MessageFixtures.ReadWireExchange("Miura/RevF/results.wire");
         foreach (var entry in exchange.Take(exchange.Count - 1))
@@ -55,7 +55,7 @@ public sealed class MiuraHostTests
         channel.ReceiveBytes(exchange[^1].Data); await host.FlushAsync();
         Assert.Equal(AstmSessionState.Neutral, host.SessionState);
         Assert.Empty(channel.SentBytes);
-        data.Verify(service => service.SaveMessage(42, "127.0.0.1", It.IsAny<string>()), Times.Exactly(8));
+        data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", It.IsAny<string>()), Times.Exactly(8));
     }
 
     [Fact]

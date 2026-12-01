@@ -16,12 +16,12 @@ public sealed class MetascanMessageHandlerTests
     {
         var host = new TestHost { TransmissionOutcome = LIM.Connector.Protocols.Astm.AstmTransmissionStatus.Interrupted };
         var data = new Mock<IInstrumentDataService>();
-        data.Setup(service => service.GetResultsForExport(42)).Returns(new[] { new TaskResult { Id = 1, Barcode = "BAR", AnalysisCode = "GLU", Result = "5.6" } });
-        await using var handler = new MetascanMessageHandler(host, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(service => service.GetResultsForExport(ConsumerInstrumentIds.Primary)).Returns(new[] { new TaskResult { Id = 1, Barcode = "BAR", AnalysisCode = "GLU", Result = "5.6" } });
+        await using var handler = new MetascanMessageHandler(host, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         await Assert.ThrowsAsync<IOException>(() => handler.ExportResultsAsync());
 
-        data.Verify(service => service.MarkExported(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<int>>()), Times.Never);
+        data.Verify(service => service.MarkExported(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<int>>()), Times.Never);
     }
     [Theory]
     [InlineData(false)]
@@ -30,18 +30,18 @@ public sealed class MetascanMessageHandlerTests
     {
         var host = new TestHost { FailAfter = fail ? 4 : null };
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.GetResultsForExport(42)).Returns(new[]
+        data.Setup(d => d.GetResultsForExport(ConsumerInstrumentIds.Primary)).Returns(new[]
         {
             new TaskResult { Id = 10, Barcode = "BAR", PatientExternalId = "PAT", OrderNumber = "ORDER", AnalysisCode = "GLU", Result = "5.6", Unit = "mmol/L", Date = new DateTime(2023, 1, 27) }
         });
-        if (!fail) data.Setup(d => d.MarkExported(42, It.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 10 }))))
+        if (!fail) data.Setup(d => d.MarkExported(ConsumerInstrumentIds.Primary, It.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 10 }))))
             .Callback(() => Assert.Equal("L|1|N\r", host.Sent.Last()));
-        await using var handler = new MetascanMessageHandler(host, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        await using var handler = new MetascanMessageHandler(host, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         if (fail) await Assert.ThrowsAsync<IOException>(() => handler.ExportResultsAsync().WaitAsync(TimeSpan.FromSeconds(3)));
         else await handler.ExportResultsAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
-        data.Verify(d => d.MarkExported(42, It.IsAny<IReadOnlyCollection<int>>()), fail ? Times.Never() : Times.Once());
+        data.Verify(d => d.MarkExported(ConsumerInstrumentIds.Primary, It.IsAny<IReadOnlyCollection<int>>()), fail ? Times.Never() : Times.Once());
         data.VerifyAll();
     }
 
@@ -52,7 +52,7 @@ public sealed class MetascanMessageHandlerTests
         var data = new Mock<IInstrumentDataService>();
         var orders = new List<Order>();
         data.Setup(d => d.LinkOrder(It.IsAny<Order>())).Callback<Order>(orders.Add).Returns(true);
-        await using var handler = new MetascanMessageHandler(host, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        await using var handler = new MetascanMessageHandler(host, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var order1 = OrderRecord("BAR-1", "ORDER-1", "^^^GLU\\GLU");
         var order2 = OrderRecord("BAR-2", "ORDER-2", "^^^ALT");
 
@@ -80,9 +80,9 @@ public sealed class MetascanMessageHandlerTests
         var orders = new List<Order>();
         var data = new Mock<IInstrumentDataService>();
         data.Setup(d => d.LinkOrder(It.IsAny<Order>())).Callback<Order>(orders.Add).Returns(true);
-        data.Setup(d => d.GetOrders(42, null)).Returns(orders);
-        await using var metascan = new MetascanMessageHandler(input, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
-        await using var miura = new MiuraMessageHandler(output, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(d => d.GetOrders(ConsumerInstrumentIds.Primary, null)).Returns(orders);
+        await using var metascan = new MetascanMessageHandler(input, NullLogger<MetascanMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
+        await using var miura = new MiuraMessageHandler(output, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         input.Receive("H|\\^&|header\rP|1|PAT|||Last^First|||F\r" + OrderRecord("BAR", "ORDER", "^^^f7") + "L|1|N\r");
         input.Complete();
@@ -90,7 +90,7 @@ public sealed class MetascanMessageHandlerTests
         output.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); output.Complete();
         await miura.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
-        Assert.Equal(42, Assert.Single(orders).InstrumentId);
+        Assert.Equal(ConsumerInstrumentIds.Primary, Assert.Single(orders).ConsumerInstrumentId);
         Assert.Contains(output.Sent, record => record.StartsWith("O|1|BAR||^^^f7|") && record.Contains("|S|||F|"));
     }
 

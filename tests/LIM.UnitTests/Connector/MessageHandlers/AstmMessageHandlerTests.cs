@@ -17,9 +17,9 @@ public sealed class AstmMessageHandlerTests
         // Arrange
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
-        data.Setup(d => d.GetOrders(42, "232000")).Returns(new[] { new Order { InstrumentId = 42, Barcode = "232000", Analyses = new() { new Analysis("1", "GLU") } } });
-        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<Guid>(), It.IsAny<MessageCheckpoint>()));
+        data.Setup(d => d.GetOrders(ConsumerInstrumentIds.Primary, "232000")).Returns(new[] { new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "232000", Analyses = new() { new Analysis("1", "GLU") } } });
+        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var query = MessageFixtures.Read("saphir-query.astm");
 
         // Act
@@ -40,10 +40,10 @@ public sealed class AstmMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<Guid>(), It.IsAny<MessageCheckpoint>()));
         var packet = "H|\\^&|header\rP|1\rO|1|BAR\rR|1|GLU|5.6\rL|1|N\r";
-        data.Setup(d => d.SaveMessage(42, "127.0.0.1", packet));
-        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(d => d.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", packet));
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var errors = new List<string>();
         handler.Error += (_, e) => errors.Add(e);
 
@@ -51,7 +51,7 @@ public sealed class AstmMessageHandlerTests
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Empty(errors);
-        data.Verify(d => d.SaveMessage(42, "127.0.0.1", packet), Times.Once);
+        data.Verify(d => d.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", packet), Times.Once);
     }
 
     [Fact]
@@ -59,13 +59,13 @@ public sealed class AstmMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
-        data.Setup(d => d.GetOrders(42, null)).Returns(new[]
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<Guid>(), It.IsAny<MessageCheckpoint>()));
+        data.Setup(d => d.GetOrders(ConsumerInstrumentIds.Primary, null)).Returns(new[]
         {
-            new Order { InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Urine, Patient = new Patient { Gender = PatientGender.Female },
+            new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "BAR", Biomaterial = Biomaterial.Urine, Patient = new Patient { Gender = PatientGender.Female },
                 Analyses = new() { new Analysis("1", "f7"), new Analysis("2", "f1") } }
         });
-        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
@@ -81,8 +81,8 @@ public sealed class AstmMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.GetOrders(42, "705963")).Returns(new[] { new Order { InstrumentId = 42, Barcode = "705963", Analyses = new() { new Analysis("030", "GLU"), new Analysis("039", "ALT") } } });
-        await using var handler = new AU480MessageHandler(host, NullLogger<AU480MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(d => d.GetOrders(ConsumerInstrumentIds.Primary, "705963")).Returns(new[] { new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "705963", Analyses = new() { new Analysis("030", "GLU"), new Analysis("039", "ALT") } } });
+        await using var handler = new AU480MessageHandler(host, NullLogger<AU480MessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var request = "R 000301 0001" + "705963".PadLeft(20);
 
         host.Receive(request);
@@ -97,10 +97,10 @@ public sealed class AstmMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<Guid>(), It.IsAny<MessageCheckpoint>()));
         const string complete = "H|\\^&|new\rP|1\rO|1|BAR\rR|1|GLU|5.6\rL|1|N\r";
-        data.Setup(d => d.SaveMessage(42, "127.0.0.1", complete));
-        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(d => d.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", complete));
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         host.Receive("H|\\^&|old\rR|partial"); host.Disconnect();
         host.Receive(complete); host.Complete();
@@ -114,9 +114,9 @@ public sealed class AstmMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
-        data.Setup(d => d.GetOrders(42, "232000")).Callback(host.Disconnect).Returns(new[] { new Order { InstrumentId = 42, Barcode = "232000", Analyses = new() { new Analysis("1", "GLU") } } });
-        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(d => d.SaveCheckpoint(It.IsAny<Guid>(), It.IsAny<MessageCheckpoint>()));
+        data.Setup(d => d.GetOrders(ConsumerInstrumentIds.Primary, "232000")).Callback(host.Disconnect).Returns(new[] { new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "232000", Analyses = new() { new Analysis("1", "GLU") } } });
+        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var errors = new List<string>(); handler.Error += (_, e) => errors.Add(e);
 
         host.Receive(MessageFixtures.Read("saphir-query.astm")); host.Complete();

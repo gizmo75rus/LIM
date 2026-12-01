@@ -1,3 +1,4 @@
+using LIM.UnitTests.Connector.TestDoubles;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -32,11 +33,11 @@ public sealed class AstmExchangeTests
         try
         {
             var data = new Mock<IInstrumentDataService>();
-            data.Setup(service => service.GetOrders(42, "BAR")).Returns(new[] { new Order { Barcode = "BAR", Patient = new Patient { ExternalId = "PAT", LastName = "“Name” €" }, Analyses = new() { new Analysis("1", profile == InstrumentProfile.Miura ? "f7" : "GLU") } } });
+            data.Setup(service => service.GetOrders(ConsumerInstrumentIds.Primary, "BAR")).Returns(new[] { new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "BAR", Patient = new Patient { ExternalId = "PAT", LastName = "“Name” €" }, Analyses = new() { new Analysis("1", profile == InstrumentProfile.Miura ? "f7" : "GLU") } } });
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = mode, Port = port },
-                Instrument = new InstrumentOptions { Id = 42, Profile = profile }
+                Instrument = new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Profile = profile }
             };
             await using var connector = new ConnectorRuntime(options, data.Object, NullLoggerFactory.Instance);
             var run = connector.RunAsync(timeout.Token);
@@ -91,7 +92,7 @@ public sealed class AstmExchangeTests
                 Assert.Contains(records, record => record.Contains("“Name” €"));
                 Assert.Equal("L|1|F\r", records[^1]);
             }
-            data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.IsComplete)), Times.Once);
+            data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.IsComplete)), Times.Once);
             timeout.Cancel();
             await run.WaitAsync(TimeSpan.FromSeconds(3));
         }
@@ -109,13 +110,13 @@ public sealed class AstmExchangeTests
             var data = new Mock<IInstrumentDataService>();
             var saved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var secondHeader = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            data.Setup(service => service.SaveMessage(42, It.IsAny<string>(), It.IsAny<string>())).Callback(() => saved.TrySetResult(true));
-            data.Setup(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-2")))
+            data.Setup(service => service.SaveMessage(ConsumerInstrumentIds.Primary, It.IsAny<string>(), It.IsAny<string>())).Callback(() => saved.TrySetResult(true));
+            data.Setup(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-2")))
                 .Callback(() => secondHeader.TrySetResult(true));
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = TransportMode.Client, Port = ((IPEndPoint)listener.LocalEndpoint).Port },
-                Instrument = new InstrumentOptions { Id = 42, Profile = InstrumentProfile.DefaultAstm }
+                Instrument = new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Profile = InstrumentProfile.DefaultAstm }
             };
             await using var connector = new ConnectorRuntime(options, data.Object, NullLoggerFactory.Instance);
             var run = connector.RunAsync(timeout.Token);
@@ -133,9 +134,9 @@ public sealed class AstmExchangeTests
             await connector.DisposeAsync();
             await run.WaitAsync(timeout.Token);
 
-            data.Verify(service => service.SaveMessage(42, It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(5));
-            data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-1" && checkpoint.IsComplete)), Times.Once);
-            data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-2" && checkpoint.IsComplete)), Times.Never);
+            data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(5));
+            data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-1" && checkpoint.IsComplete)), Times.Once);
+            data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-2" && checkpoint.IsComplete)), Times.Never);
         }
         finally { listener.Stop(); }
     }
@@ -150,12 +151,12 @@ public sealed class AstmExchangeTests
         {
             var saved = new TaskCompletionSource<InstrumentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             var data = new Mock<IInstrumentDataService>();
-            data.Setup(service => service.SaveResult(42, It.IsAny<InstrumentResult>()))
-                .Callback<int, InstrumentResult>((_, result) => saved.TrySetResult(result));
+            data.Setup(service => service.SaveResult(ConsumerInstrumentIds.Primary, It.IsAny<InstrumentResult>()))
+                .Callback<Guid, InstrumentResult>((_, result) => saved.TrySetResult(result));
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = TransportMode.Client, Port = ((IPEndPoint)listener.LocalEndpoint).Port },
-                Instrument = new InstrumentOptions { Id = 42, Profile = InstrumentProfile.ThermoFisherScentific }
+                Instrument = new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Profile = InstrumentProfile.ThermoFisherScentific }
             };
             await using var connector = new ConnectorRuntime(options, data.Object, NullLoggerFactory.Instance);
             var run = connector.RunAsync(timeout.Token);

@@ -22,7 +22,7 @@ public sealed class Hl7MessageHandler : Hl7MessageHandlerBase
                 case "PID": patient = FirstComponent(GetField(f, 3)); break;
                 case "OBR": barcode = FirstComponent(GetField(f, 3)); break;
                 case "OBX":
-                    Data.SaveResult(Instrument.Id, new InstrumentResult(patient, barcode, GetField(f, 3), GetField(f, 5), GetField(f, 6), GetField(f, 7), GetField(f, 8), GetField(f, 2), GetField(f, 14), raw));
+                    Data.SaveResult(ConsumerInstrumentId, new InstrumentResult(patient, barcode, GetField(f, 3), GetField(f, 5), GetField(f, 6), GetField(f, 7), GetField(f, 8), GetField(f, 2), GetField(f, 14), raw));
                     break;
             }
         }

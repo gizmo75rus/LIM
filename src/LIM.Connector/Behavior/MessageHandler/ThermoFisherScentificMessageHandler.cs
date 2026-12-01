@@ -96,7 +96,7 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
             if (result.IsQualityControl)
             {
                 var lot = Field(result.Order, 21).Split(message.ComponentDelimiter);
-                Data.SaveQualityControl(Instrument.Id, new QualityControlResult(Part(result.Sample, 0), Part(result.Sample, 0),
+                Data.SaveQualityControl(ConsumerInstrumentId, new QualityControlResult(Part(result.Sample, 0), Part(result.Sample, 0),
                     Part(lot, 0), Part(lot, 1), Part(lot, 2), Field(result.Fields, 4), Field(result.Fields, 5),
                     Field(result.Fields, 7), "", rawMessage)
                 {
@@ -107,7 +107,7 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
             }
             else
             {
-                Data.SaveResult(Instrument.Id, new InstrumentResult(result.PatientId, Part(result.Sample, 0),
+                Data.SaveResult(ConsumerInstrumentId, new InstrumentResult(result.PatientId, Part(result.Sample, 0),
                     Part(result.Test, 3), Field(result.Fields, 4), Field(result.Fields, 5), Field(result.Fields, 6),
                     Field(result.Fields, 7), "", Field(result.Fields, 13), rawMessage)
                 { Details = details });
@@ -143,7 +143,7 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
             var rack = Position(Part(components, 2));
             var position = Position(Part(components, 3));
             if (barcode != "ALL") Text(barcode, 20, "Sample ID");
-            var orders = Data.GetOrders(Instrument.Id, barcode == "ALL" ? null : barcode);
+            var orders = Data.GetOrders(ConsumerInstrumentId, barcode == "ALL" ? null : barcode);
             foreach (var order in orders.Where(order => barcode == "ALL" || order.Barcode == barcode))
             {
                 var codes = order.Analyses.Select(analysis => analysis.Code)

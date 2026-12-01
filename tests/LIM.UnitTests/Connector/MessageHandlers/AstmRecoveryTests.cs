@@ -30,7 +30,7 @@ public sealed class AstmRecoveryTests
             release.Task.GetAwaiter().GetResult();
         };
         var data = new Mock<IInstrumentDataService>();
-        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var records = CompleteResult.Split('\r', StringSplitOptions.RemoveEmptyEntries);
         channel.ReceiveBytes(new byte[] { 5 }.Concat(records.Take(4).SelectMany((record, index) => AstmFrameCodec.Encode(index + 1, Encoding.Latin1.GetBytes(record + "\r"), true))).ToArray());
         await host.FlushAsync(); await handler.DrainAsync();
@@ -44,8 +44,8 @@ public sealed class AstmRecoveryTests
         finally { release.TrySetResult(true); }
         await host.FlushAsync(); await handler.DrainAsync();
 
-        data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.IsComplete)), Times.Once);
-        data.Verify(service => service.SaveMessage(42, "127.0.0.1", It.IsAny<string>()), Times.Exactly(5));
+        data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.IsComplete)), Times.Once);
+        data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", It.IsAny<string>()), Times.Exactly(5));
     }
 
     [Fact]
@@ -54,17 +54,17 @@ public sealed class AstmRecoveryTests
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>();
         var checkpoints = new List<MessageCheckpoint>();
-        data.Setup(service => service.SaveCheckpoint(42, It.IsAny<MessageCheckpoint>())).Callback<int, MessageCheckpoint>((_, checkpoint) => checkpoints.Add(checkpoint));
-        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.IsAny<MessageCheckpoint>())).Callback<Guid, MessageCheckpoint>((_, checkpoint) => checkpoints.Add(checkpoint));
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         host.Receive(CompleteResult);
         await handler.DrainAsync();
-        data.Verify(service => service.SaveMessage(42, "127.0.0.1", CompleteResult), Times.Once);
+        data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", CompleteResult), Times.Once);
         host.Receive("H|\\^&|MESSAGE-2\rP|partial");
         host.RaiseError("ASTM receive timeout."); host.Complete(AstmSessionEndReason.TimedOut);
         await handler.DrainAsync();
 
-        data.Verify(service => service.SaveMessage(42, "127.0.0.1", CompleteResult), Times.Once);
+        data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", CompleteResult), Times.Once);
         Assert.Equal(5, checkpoints.Count(checkpoint => checkpoint.MessageId == "MESSAGE-1"));
         Assert.True(checkpoints[4].IsComplete);
         Assert.Equal(Enumerable.Range(1, 5), checkpoints.Take(5).Select(checkpoint => checkpoint.RecordNumber));
@@ -78,8 +78,8 @@ public sealed class AstmRecoveryTests
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>();
         var checkpoints = new List<MessageCheckpoint>();
-        data.Setup(service => service.SaveCheckpoint(42, It.IsAny<MessageCheckpoint>())).Callback<int, MessageCheckpoint>((_, checkpoint) => checkpoints.Add(checkpoint));
-        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.IsAny<MessageCheckpoint>())).Callback<Guid, MessageCheckpoint>((_, checkpoint) => checkpoints.Add(checkpoint));
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         host.Receive(CompleteResult[..CompleteResult.IndexOf("L|", StringComparison.Ordinal)]);
         host.Disconnect();
@@ -88,7 +88,7 @@ public sealed class AstmRecoveryTests
         Assert.Equal(4, checkpoints.Count);
         Assert.All(checkpoints, checkpoint => Assert.False(checkpoint.IsComplete));
         Assert.Equal("R|1|GLU|5.6\r", checkpoints[^1].Record);
-        data.Verify(service => service.SaveMessage(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        data.Verify(service => service.SaveMessage(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -97,13 +97,13 @@ public sealed class AstmRecoveryTests
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>();
         const string message = "h!~$&!MESSAGE-1\rp!1\ro!1!BAR\rr!1!GLU!5.6\rl!1!N\r";
-        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         host.Receive(message);
         await handler.DrainAsync();
 
-        data.Verify(service => service.SaveMessage(42, "127.0.0.1", message), Times.Once);
-        data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-1" && checkpoint.IsComplete)), Times.Once);
+        data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", message), Times.Once);
+        data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-1" && checkpoint.IsComplete)), Times.Once);
     }
 
     [Fact]
@@ -111,15 +111,15 @@ public sealed class AstmRecoveryTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>();
-        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
 
         host.Receive("H|\\^&|MESSAGE-1\rR|1|GLU|5.6\r");
         await handler.DrainAsync();
 
         Assert.Contains("requires an order", Assert.Single(errors));
-        data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.RecordNumber == 1)), Times.Once);
-        data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.RecordNumber != 1)), Times.Never);
+        data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.RecordNumber == 1)), Times.Once);
+        data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.RecordNumber != 1)), Times.Never);
     }
 
     [Fact]
@@ -127,16 +127,16 @@ public sealed class AstmRecoveryTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>();
-        data.Setup(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.RecordNumber == 4))).Throws(new IOException("Checkpoint store unavailable"));
-        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.RecordNumber == 4))).Throws(new IOException("Checkpoint store unavailable"));
+        await using var handler = new AstmMessageHandler(host, NullLogger<AstmMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
 
         host.Receive(CompleteResult);
         await handler.DrainAsync();
 
         Assert.Contains(errors, error => error.Contains("Checkpoint store unavailable"));
-        data.Verify(service => service.SaveMessage(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        data.Verify(service => service.SaveCheckpoint(42, It.Is<MessageCheckpoint>(checkpoint => checkpoint.IsComplete)), Times.Never);
+        data.Verify(service => service.SaveMessage(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.IsComplete)), Times.Never);
     }
 
     [Fact]
@@ -144,8 +144,8 @@ public sealed class AstmRecoveryTests
     {
         var host = new TestHost { TransmissionOutcome = AstmTransmissionStatus.Busy };
         var data = new Mock<IInstrumentDataService>();
-        data.Setup(service => service.GetOrders(42, "232000")).Returns(new[] { new Order { Barcode = "232000", Analyses = new() { new Analysis("1", "GLU") } } });
-        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(service => service.GetOrders(ConsumerInstrumentIds.Primary, "232000")).Returns(new[] { new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "232000", Analyses = new() { new Analysis("1", "GLU") } } });
+        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         host.Receive(MessageFixtures.Read("saphir-query.astm")); host.Complete();
         await handler.DrainAsync();

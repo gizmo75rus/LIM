@@ -80,7 +80,7 @@ var options = new ConnectorOptions
     },
     Instrument = new InstrumentOptions
     {
-        Id = 42,
+        ConsumerInstrumentId = Guid.Parse("c2637d04-7c6d-4b26-a290-4ef47bbd1001"),
         Name = "SAPHIR400",
         Profile = InstrumentProfile.Saphir400
     },
@@ -121,13 +121,26 @@ if (result.Status != AstmTransmissionStatus.Completed)
 
 Для DI используется `services.AddLimConnector(options)`. Приложение должно зарегистрировать `IInstrumentDataService` и `ILoggerFactory`. Библиотека не содержит реализации DAL и не регистрирует заглушку вместо неё. Разрешение коннектора без этих зависимостей завершится ошибкой DI.
 
+Ключ коннектора — `InstrumentOptions.ConsumerInstrumentId` (`Guid`), равный ID
+установленного прибора `ConsumerInstrument.Id`. Он обязателен и не может быть
+`Guid.Empty`. Значение берётся из менеджмента и сохраняется при перезапусках;
+генерировать новый GUID при каждом запуске не следует. Обработчик фиксирует ключ
+при создании и использует его для всех операций DAL. Для другого прибора создаётся
+отдельный экземпляр коннектора.
+
+Это изменение контракта: прежние `InstrumentOptions.Id : int`, `Order.InstrumentId`
+и числовые параметры `instrumentId` заменены на `ConsumerInstrumentId : Guid`.
+`Instrument.Id : int` в менеджменте обозначает модель оборудования и не является
+ключом обмена. `Order.Id`, `Analysis.Id`, ID экспортируемых результатов и TCP
+`ConnectionId` сохраняют собственное назначение.
+
 ## Контракты интеграции с ЛИС
 
 `IInstrumentDataService` содержит только объявления операций:
 
 | Операция | Назначение |
 | --- | --- |
-| `GetOrders(instrumentId, barcode)` | Общие заказы с анализами; `barcode = null` — все заказы прибора, заданный штрихкод — точный фильтр |
+| `GetOrders(consumerInstrumentId, barcode)` | Общие заказы с анализами; `barcode = null` — все заказы прибора, заданный штрихкод — точный фильтр |
 | `LinkOrder` | Создание или связывание заказа Metascan; `false` означает отказ |
 | `SaveCheckpoint` | Атомарное сохранение каждой принятой логической записи LIS02 для восстановления |
 | `GetResultsForExport` | Результаты для обратной отправки Metascan |
@@ -136,9 +149,9 @@ if (result.Status != AstmTransmissionStatus.Completed)
 | `SaveResult` | Сохранение структурированного результата HL7 или ASTM Thermo Fisher/Miura |
 | `SaveQualityControl` | Сохранение QC MedicalSystem, Thermo Fisher или Miura (O-12=Q) |
 
-Модель заказа едина для всех приборов: `Order` содержит `Id`, `InstrumentId`, номер, дату, штрихкод, пациента, биоматериал и `Analyses`. Каждый `Analysis` содержит необязательный `Id`, код и номер теста (`AssayNumber`). Заказ может включать несколько анализов; отдельной модели заказа для Miura нет.
+Модель заказа едина для всех приборов: `Order` содержит `Id`, `ConsumerInstrumentId` (Guid), номер, дату, штрихкод, пациента, биоматериал и `Analyses`. Каждый `Analysis` содержит необязательный `Id`, код и номер теста (`AssayNumber`). Заказ может включать несколько анализов; отдельной модели заказа для Miura нет.
 
-`GetOrders(int instrumentId, string? barcode = null)` возвращает только заказы указанного прибора. При заданном штрихкоде реализация DAL также применяет точный фильтр по нему; при `null` возвращает весь рабочий список. Отсутствие заказов представляется пустой коллекцией. Saphir400, AU480 и MedicalSystem извлекают назначения из `Order.Analyses`; Miura разворачивает каждый заказ в записи своего протокола без объединения разных заказов по штрихкоду.
+`GetOrders(Guid consumerInstrumentId, string? barcode = null)` возвращает только заказы указанного прибора. При заданном штрихкоде реализация DAL также применяет точный фильтр по нему; при `null` возвращает весь рабочий список. Отсутствие заказов представляется пустой коллекцией. Saphir400, AU480 и MedicalSystem извлекают назначения из `Order.Analyses`; Miura разворачивает каждый заказ в записи своего протокола без объединения разных заказов по штрихкоду.
 
 Пол пациента (`PatientGender`) и биоматериал (`Biomaterial`) представлены общими перечислениями. Преобразования в значения протоколов выполняют обработчики. Miura использует настраиваемые словари `MiuraOptions.SampleTypes` и `PatientTypes`. По умолчанию Serum/Unknown → S, Urine → U; Female → F, Male → M, Unknown → U. Отсутствующее соответствие вызывает ошибку обработки. Цвет пробирки не используется в модели заказа.
 
@@ -164,7 +177,7 @@ Metascan передаёт в `LinkOrder` ту же модель: разбира�
 
 - `TransportOptions`: режим, адрес, порт 1–65535, кодировка, задержки переподключения, максимальная длина сообщения.
 - `AstmOptions`: максимум полезной части кадра в байтах, число попыток кадра, отдельные сроки установления/подтверждения/приёма, задержки NAK/contention/interrupt и совместимость прибора.
-- `InstrumentOptions`: ID, имя прибора, имя ЛИС, профиль и интервал экспорта Metascan.
+- `InstrumentOptions`: ConsumerInstrumentId (Guid), имя прибора, имя ЛИС, профиль и интервал экспорта Metascan.
 - `ThermoFisherScentificOptions`: действие заказа A/N и соответствие биоматериалов числовым типам образцов.
 - `MiuraOptions`: соответствие биоматериалов и пола однобуквенным кодам прибора, отражение KeepAlive.
 
@@ -187,7 +200,7 @@ DSR MedicalSystem содержит доступные коды анализов,
 ```csharp
 var options = new ConnectorOptions
 {
-    Instrument = new InstrumentOptions { Id = 42, Profile = InstrumentProfile.Miura },
+    Instrument = new InstrumentOptions { ConsumerInstrumentId = Guid.Parse("c2637d04-7c6d-4b26-a290-4ef47bbd1001"), Profile = InstrumentProfile.Miura },
     // Slave server mode прибора: коннектор устанавливает подключение к Miura.
     Transport = new TransportOptions { Mode = TransportMode.Client, Host = "192.168.1.20", Port = 4000 }
 };
@@ -221,7 +234,7 @@ var options = new ConnectorOptions
 {
     Instrument = new InstrumentOptions
     {
-        Id = 42,
+        ConsumerInstrumentId = Guid.Parse("c2637d04-7c6d-4b26-a290-4ef47bbd1001"),
         Name = "INDIKO",
         Profile = InstrumentProfile.ThermoFisherScentific
     },
@@ -238,7 +251,7 @@ var options = new ConnectorOptions
 
 При создании `Connector` этот профиль выбирает Windows-1252 независимо от общей кодировки `TransportOptions`; исходные настройки не изменяются. Провайдер берётся напрямую, глобальная регистрация не требуется. Символы, не представимые в Windows-1252, отклоняются без подмены знаком вопроса. При самостоятельном создании хоста приложение должно обеспечить ту же кодировку транспорта.
 
-Поддерживаются входящие запросы Q со статусом O: образец берётся из второго компонента Q-3 (`^SampleID^Rack^Position`), `ALL` выбирает все заказы, повторяющиеся селекторы образцов и тестов поддерживаются. Используется общий `GetOrders(instrumentId, barcode)`. Ответ H/P/O/L отправляется после освобождения линии и привязан к исходному TCP-подключению. При Busy/Interrupted запрос остаётся в очереди. Другие виды Q, включая запрос по Patient ID, явно сообщают ошибку; активный опрос архивных результатов и QC со стороны ЛИС пока не реализован.
+Поддерживаются входящие запросы Q со статусом O: образец берётся из второго компонента Q-3 (`^SampleID^Rack^Position`), `ALL` выбирает все заказы, повторяющиеся селекторы образцов и тестов поддерживаются. Используется общий `GetOrders(consumerInstrumentId, barcode)`. Ответ H/P/O/L отправляется после освобождения линии и привязан к исходному TCP-подключению. При Busy/Interrupted запрос остаётся в очереди. Другие виды Q, включая запрос по Patient ID, явно сообщают ошибку; активный опрос архивных результатов и QC со стороны ЛИС пока не реализован.
 
 В O-5 отправляется `Analysis.Code` как test online name (четвёртый компонент); `AssayNumber` не используется. Идентификаторы образца и пациента ограничены 20 символами, имя теста — 30. Полное имя пациента передаётся одним полем, обрезанным до 24 символов. При отсутствии Patient ID необязательные демографические поля не отправляются. Приоритет — R; модель `Order` пока не задаёт STAT/ASAP, время взятия образца и ручное разведение. Не следует подставлять в них дату заказа или произвольные другие поля.
 

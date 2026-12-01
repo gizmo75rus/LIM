@@ -48,7 +48,7 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
     private async Task ExportResultsCoreAsync(CancellationToken cancellationToken)
     {
         if (!Host.Channel.IsConnected || Host.Status != ChannelStatus.Idle) return;
-        var results = Data.GetResultsForExport(Instrument.Id);
+        var results = Data.GetResultsForExport(ConsumerInstrumentId);
         if (results.Count == 0) { await TrySendToAnalyzerAsync(Array.Empty<string>(), cancellationToken).ConfigureAwait(false); return; }
         var records = new List<string>();
         var patientNumber = 1;
@@ -64,7 +64,7 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
         }
         // A failed packet leaves all records eligible for retry. The integration must tolerate duplicates.
         if (!await TrySendToAnalyzerAsync(records, cancellationToken).ConfigureAwait(false)) throw new IOException("ASTM export was not completed.");
-        Data.MarkExported(Instrument.Id, results.Select(r => r.Id).ToArray());
+        Data.MarkExported(ConsumerInstrumentId, results.Select(r => r.Id).ToArray());
     }
 
     protected override void ProcessOrderMessage(AstmMessage message)
@@ -92,7 +92,7 @@ public sealed class MetascanMessageHandler : AstmMessageHandlerBase
             var date = fields[7].Length == 0 ? DateTime.Today : DateTime.ParseExact(fields[7][..Math.Min(8, fields[7].Length)], "yyyyMMdd", CultureInfo.InvariantCulture);
             var order = new Order
             {
-                InstrumentId = Instrument.Id,
+                ConsumerInstrumentId = ConsumerInstrumentId,
                 Patient = patient,
                 Barcode = fields[2].Trim(),
                 Date = date,

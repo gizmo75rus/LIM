@@ -11,6 +11,7 @@ public abstract class MessageHandlerBase : IMessageHandler
     protected readonly IHost Host;
     protected readonly ILogger Logger;
     protected readonly InstrumentOptions Instrument;
+    protected readonly Guid ConsumerInstrumentId;
     protected readonly IInstrumentDataService Data;
     private readonly Channel<Func<Task>> _work = Channel.CreateUnbounded<Func<Task>>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly Task _consumer;
@@ -23,6 +24,11 @@ public abstract class MessageHandlerBase : IMessageHandler
 
     protected MessageHandlerBase(IHost host, ILogger logger, InstrumentOptions instrument, IInstrumentDataService data)
     {
+        ArgumentNullException.ThrowIfNull(instrument);
+        if (instrument.ConsumerInstrumentId == Guid.Empty)
+            throw new ArgumentException("ConsumerInstrumentId must identify an installed instrument.", nameof(instrument));
+        // The identity belongs to this handler for its entire lifetime, including queued operations.
+        ConsumerInstrumentId = instrument.ConsumerInstrumentId;
         Host = host; Logger = logger; Instrument = instrument; Data = data;
         Host.Error += ProtocolError;
         Host.ConnectionClosed += ConnectionClosed;
@@ -57,7 +63,7 @@ public abstract class MessageHandlerBase : IMessageHandler
     protected void OnSent(string value) => MessageSent?.Invoke(this, value);
     protected void OnError(string value) { Logger.LogError("{Message}", value); Error?.Invoke(this, value); }
     protected void OnInfo(string value) { Logger.LogInformation("{Message}", value); Info?.Invoke(this, value); }
-    protected void SaveRaw(string raw, string? remote = null) => Data.SaveMessage(Instrument.Id, remote ?? (Host.RemoteAddress ?? ""), raw);
+    protected void SaveRaw(string raw, string? remote = null) => Data.SaveMessage(ConsumerInstrumentId, remote ?? (Host.RemoteAddress ?? ""), raw);
     public Task DrainAsync(CancellationToken cancellationToken = default)
     {
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

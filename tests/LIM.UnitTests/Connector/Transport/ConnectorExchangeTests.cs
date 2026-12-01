@@ -24,11 +24,11 @@ public sealed class ConnectorExchangeTests
         {
             var saved = new List<InstrumentResult>();
             var data = new Mock<IInstrumentDataService>();
-            data.Setup(d => d.SaveResult(42, It.IsAny<InstrumentResult>())).Callback<int, InstrumentResult>((_, result) => saved.Add(result));
+            data.Setup(d => d.SaveResult(ConsumerInstrumentIds.Primary, It.IsAny<InstrumentResult>())).Callback<Guid, InstrumentResult>((_, result) => saved.Add(result));
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = TransportMode.Client, Port = ((IPEndPoint)listener.LocalEndpoint).Port },
-                Instrument = new InstrumentOptions { Id = 42, Profile = InstrumentProfile.MedicalSystem }
+                Instrument = new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Profile = InstrumentProfile.MedicalSystem }
             };
             await using var connector = new ConnectorRuntime(options, data.Object, NullLoggerFactory.Instance);
             var run = connector.RunAsync(stop.Token);

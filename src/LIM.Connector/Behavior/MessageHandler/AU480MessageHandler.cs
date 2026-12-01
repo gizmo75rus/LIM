@@ -23,7 +23,7 @@ public sealed class AU480MessageHandler : MessageHandlerBase
             if (record.Length < 33) throw new FormatException("Incomplete AU480 request.");
             var prefix = record.Substring(1, 12);
             var barcode = record.Substring(13, 20);
-            var codes = string.IsNullOrWhiteSpace(barcode) ? "" : string.Concat(Data.GetOrders(Instrument.Id, barcode.Replace(" ", ""))
+            var codes = string.IsNullOrWhiteSpace(barcode) ? "" : string.Concat(Data.GetOrders(ConsumerInstrumentId, barcode.Replace(" ", ""))
                 .SelectMany(order => order.Analyses).Select(analysis => analysis.AssayNumber));
             Send("S" + prefix + barcode + "    E" + codes);
             Send("SE");

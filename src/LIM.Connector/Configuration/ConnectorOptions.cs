@@ -128,7 +128,7 @@ public enum AstmKeepAliveMode { Disabled, Ignore, Echo }
 
 public sealed class InstrumentOptions
 {
-    public int Id { get; set; }
+    public Guid ConsumerInstrumentId { get; set; }
     public string SystemName { get; set; } = "LIS";
     public string Name { get; set; } = "ANALYZER";
     public InstrumentProfile Profile { get; set; }
@@ -149,6 +149,8 @@ public sealed class ConnectorOptions
         ArgumentNullException.ThrowIfNull(Astm);
         ArgumentNullException.ThrowIfNull(Instrument);
         Transport.Validate();
+        if (Instrument.ConsumerInstrumentId == Guid.Empty)
+            throw new ArgumentException("ConsumerInstrumentId must identify an installed instrument.", nameof(Instrument.ConsumerInstrumentId));
         if (!Enum.IsDefined(typeof(InstrumentProfile), Instrument.Profile)) throw new ArgumentOutOfRangeException(nameof(Instrument.Profile));
         Astm.Validate();
         if (Instrument.Profile == InstrumentProfile.Miura)

@@ -66,27 +66,27 @@ namespace LIM.Connector.Behavior.MessageHandler
                 {
                     var f = seg.Split(fieldSep);
                     sampleBarcode = FirstComponent(GetField(f, 2));  // OBR-2
-                    sampleNumber  = FirstComponent(GetField(f, 3));  // OBR-3
-                    rackPos       = GetField(f, 10);                  // OBR-10 (rack^pos)
-                    examDoctor    = GetField(f, 20);                 // OBR-20
+                    sampleNumber = FirstComponent(GetField(f, 3));  // OBR-3
+                    rackPos = GetField(f, 10);                  // OBR-10 (rack^pos)
+                    examDoctor = GetField(f, 20);                 // OBR-20
                 }
                 else if (seg.StartsWith("OBX"))
                 {
                     var fields = seg.Split(fieldSep);
 
                     var valueType = GetField(fields, 2);   // OBX-2: NM / ST
-                    var seqNum    = GetField(fields, 3);   // OBX-3: порядковый номер
-                    var testRaw   = GetField(fields, 4);   // OBX-4: NAME^repeat
-                    var testName  = FirstComponent(testRaw);
-                    var repeat    = Component(testRaw, 1);
-                    var value     = GetField(fields, 5);   // OBX-5
-                    var units     = GetField(fields, 6);   // OBX-6
-                    var refRange  = GetField(fields, 7);   // OBX-7
-                    var abnormal  = GetField(fields, 8);   // OBX-8: L / H / N
-                    var nature    = GetField(fields, 10);   // OBX-10: F (test) / C (review)
+                    var seqNum = GetField(fields, 3);   // OBX-3: порядковый номер
+                    var testRaw = GetField(fields, 4);   // OBX-4: NAME^repeat
+                    var testName = FirstComponent(testRaw);
+                    var repeat = Component(testRaw, 1);
+                    var value = GetField(fields, 5);   // OBX-5
+                    var units = GetField(fields, 6);   // OBX-6
+                    var refRange = GetField(fields, 7);   // OBX-7
+                    var abnormal = GetField(fields, 8);   // OBX-8: L / H / N
+                    var nature = GetField(fields, 10);   // OBX-10: F (test) / C (review)
                     var rawResult = GetField(fields, 13);  // OBX-13
-                    var obsTime   = GetField(fields, 14);  // OBX-14
-                    var observer  = GetField(fields, 16);  // OBX-16
+                    var obsTime = GetField(fields, 14);  // OBX-14
+                    var observer = GetField(fields, 16);  // OBX-16
 
                     Logger.LogInformation(
                         $"OBX patient={patientId} barcode={sampleBarcode} " +
@@ -96,7 +96,7 @@ namespace LIM.Connector.Behavior.MessageHandler
                         $"nature={nature} raw={rawResult} time={obsTime} " +
                         $"doctor={examDoctor ?? observer}");
 
-                    Data.SaveResult(Instrument.Id, new InstrumentResult(patientId, sampleBarcode, testName, value, units, refRange, abnormal, valueType, obsTime, raw));
+                    Data.SaveResult(ConsumerInstrumentId, new InstrumentResult(patientId, sampleBarcode, testName, value, units, refRange, abnormal, valueType, obsTime, raw));
                 }
             }
 
@@ -114,19 +114,19 @@ namespace LIM.Connector.Behavior.MessageHandler
             {
                 var f = seg.Split(fieldSep);
 
-                var barcode    = FirstComponent(GetField(f, 2));  // OBR-2
-                var sampleNum  = FirstComponent(GetField(f, 3));  // OBR-3
-                var qcTimes    = GetField(f, 11);                 // OBR-11
+                var barcode = FirstComponent(GetField(f, 2));  // OBR-2
+                var sampleNum = FirstComponent(GetField(f, 3));  // OBR-3
+                var qcTimes = GetField(f, 11);                 // OBR-11
                 var moduleRing = GetField(f, 12);                 // OBR-12
-                var qcName     = GetField(f, 13);                 // OBR-13
+                var qcName = GetField(f, 13);                 // OBR-13
                 var sampleType = GetField(f, 15);                 // OBR-15
-                var lotNumber  = GetField(f, 16);                 // OBR-16 (lot)
-                var mean       = GetField(f, 17);                 // OBR-17
-                var sd         = GetField(f, 18);                 // OBR-18
-                var result     = GetField(f, 19);                 // OBR-19
-                var units      = GetField(f, 20);                 // OBR-20
-                var flag       = GetField(f, 21);                 // OBR-21: +/-1SD, +/-2SD, +/-3SD
-                var qcRule     = GetField(f, 23);                 // OBR-23: empty / 1-2s / 1-3s
+                var lotNumber = GetField(f, 16);                 // OBR-16 (lot)
+                var mean = GetField(f, 17);                 // OBR-17
+                var sd = GetField(f, 18);                 // OBR-18
+                var result = GetField(f, 19);                 // OBR-19
+                var units = GetField(f, 20);                 // OBR-20
+                var flag = GetField(f, 21);                 // OBR-21: +/-1SD, +/-2SD, +/-3SD
+                var qcRule = GetField(f, 23);                 // OBR-23: empty / 1-2s / 1-3s
 
                 Logger.LogInformation(
                     $"QC barcode={barcode} sample={sampleNum} times={qcTimes} " +
@@ -134,7 +134,7 @@ namespace LIM.Connector.Behavior.MessageHandler
                     $"lot={lotNumber} mean={mean} sd={sd} result={result} " +
                     $"{units} flag={flag} rule={qcRule}");
 
-                Data.SaveQualityControl(Instrument.Id, new QualityControlResult(barcode, qcName, lotNumber, mean, sd, result, units, flag, qcRule, raw));
+                Data.SaveQualityControl(ConsumerInstrumentId, new QualityControlResult(barcode, qcName, lotNumber, mean, sd, result, units, flag, qcRule, raw));
             }
 
             SaveRaw(raw);
@@ -148,9 +148,9 @@ namespace LIM.Connector.Behavior.MessageHandler
         protected override void ProcessQry(string[] segments, char fieldSep, string controlId)
         {
             string? queryFormat = null;  // QRD-3: SN (sample number) или BC (barcode)
-            string? barcode     = null;  // QRD-9: sample number или barcode
-            string? rackPos     = null;  // QRD-11: rack^pos
-            string? dilution    = null;  // QRD-12: Y / N
+            string? barcode = null;  // QRD-9: sample number или barcode
+            string? rackPos = null;  // QRD-11: rack^pos
+            string? dilution = null;  // QRD-12: Y / N
 
             foreach (var seg in segments)
             {
@@ -158,9 +158,9 @@ namespace LIM.Connector.Behavior.MessageHandler
                 {
                     var f = seg.Split(fieldSep);
                     queryFormat = GetField(f, 3);   // QRD-3
-                    barcode     = GetField(f, 9);   // QRD-9
-                    rackPos     = GetField(f, 11);  // QRD-11
-                    dilution    = GetField(f, 12);  // QRD-12
+                    barcode = GetField(f, 9);   // QRD-9
+                    rackPos = GetField(f, 11);  // QRD-11
+                    dilution = GetField(f, 12);  // QRD-12
                 }
             }
 
@@ -174,7 +174,7 @@ namespace LIM.Connector.Behavior.MessageHandler
             }
 
             Logger.LogTrace("Requesting tests for barcode {Barcode}", barcode);
-            var codes = Data.GetOrders(Instrument.Id, barcode).SelectMany(order => order.Analyses).ToList();
+            var codes = Data.GetOrders(ConsumerInstrumentId, barcode).SelectMany(order => order.Analyses).ToList();
 
             if (codes.Count == 0)
             {
@@ -182,7 +182,7 @@ namespace LIM.Connector.Behavior.MessageHandler
                 return;
             }
 
-            Logger.LogTrace("Получены коды анализов:" + string.Join(",", codes.Select(x=>x.Code).ToArray()));
+            Logger.LogTrace("Получены коды анализов:" + string.Join(",", codes.Select(x => x.Code).ToArray()));
 
             var dsp1 = BuildDspPatient();
             var dsp2 = BuildDspSample(barcode, rackPos, dilution);
@@ -214,8 +214,8 @@ namespace LIM.Connector.Behavior.MessageHandler
         {
             var now = DateTime.Now.ToString("yyyyMMddHHmmss");
 
-            var sendingApp   = Instrument.SystemName;
-            var sendingFac   = Instrument.Name;
+            var sendingApp = Instrument.SystemName;
+            var sendingFac = Instrument.Name;
             var receivingApp = Instrument.Name;
             var receivingFac = Instrument.Name;
 
@@ -258,7 +258,7 @@ namespace LIM.Connector.Behavior.MessageHandler
         {
             var fields = new List<string> { "DSP", "2", "" };
 
-            fields.Add(barcode                  ?? "");                     // DSP-3  = OBR-2  (barcode)
+            fields.Add(barcode ?? "");                     // DSP-3  = OBR-2  (barcode)
             fields.Add("");                                                 // DSP-4  = OBR-3  (sample number)
             fields.Add("");                                                  // DSP-5  = OBR-4
             fields.Add("N");                                                 // DSP-6  = OBR-5  (priority)
@@ -266,7 +266,7 @@ namespace LIM.Connector.Behavior.MessageHandler
             fields.Add(DateTime.Now.ToString("yyyyMMddHHmmss"));             // DSP-8  = OBR-7  (observation date/time)
             fields.Add("");                                                  // DSP-9  = OBR-8
             fields.Add("1");                                                 // DSP-10 = OBR-9  (repeat count)
-            fields.Add(rackPos                  ?? "");                     // DSP-11 = OBR-10 (rack^pos)
+            fields.Add(rackPos ?? "");                     // DSP-11 = OBR-10 (rack^pos)
             fields.Add("");                                                  // DSP-12 = OBR-11
             fields.Add(string.IsNullOrEmpty(dilution) ? "N" : dilution);     // DSP-13 = OBR-12 (dilution)
 
