@@ -16,11 +16,11 @@ LIM.Infrastructure - это инфраструктурный слой проек
 ## Зависимости
 
 ### Внешние библиотеки
-- **EFCore.NamingConventions** (v6.0.0) - правила именования для EF Core
-- **Microsoft.AspNetCore.Authentication.JwtBearer** (v6.0.16) - аутентификация через JWT токены
-- **Microsoft.EntityFrameworkCore** (v6.0.16) - ORM для работы с базой данных
-- **Microsoft.EntityFrameworkCore.InMemory** (v6.0.0) - in-memory провайдер EF Core для тестирования
-- **Npgsql.EntityFrameworkCore.PostgreSQL** (v6.0.8) - провайдер PostgreSQL для EF Core
+- **EFCore.NamingConventions** (v8.0.3) - правила именования для EF Core
+- **Microsoft.AspNetCore.Authentication.JwtBearer** (v8.0.34) - аутентификация через JWT токены
+- **Microsoft.EntityFrameworkCore** (v8.0.34) - ORM для работы с базой данных
+- **Microsoft.EntityFrameworkCore.InMemory** (v8.0.34) - in-memory провайдер EF Core для тестирования
+- **Npgsql.EntityFrameworkCore.PostgreSQL** (v8.0.11) - провайдер PostgreSQL для EF Core
 - **Serilog.Extensions** (v2.2.2) - расширения для Serilog
 
 ### Внутренние зависимости

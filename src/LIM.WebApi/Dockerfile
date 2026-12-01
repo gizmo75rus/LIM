@@ -1,11 +1,16 @@
-﻿FROM mcr.microsoft.com/dotnet/aspnet:6.0 AS base
+﻿FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS base
 WORKDIR /app
+ENV ASPNETCORE_HTTP_PORTS=80
 EXPOSE 80
 EXPOSE 443
 
-FROM mcr.microsoft.com/dotnet/sdk:6.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
-COPY ["src/LIM.WebApi/LIM.WebApp.csproj", "src/LIM.WebApi/"]
+COPY ["global.json", "."]
+COPY ["src/LIM.WebApi/LIM.WebApi.csproj", "src/LIM.WebApi/"]
+COPY ["src/LIM.ApplicationCore/LIM.ApplicationCore.csproj", "src/LIM.ApplicationCore/"]
+COPY ["src/LIM.Infrastructure/LIM.Infrastructure.csproj", "src/LIM.Infrastructure/"]
+COPY ["src/LIM.SharedKernel/LIM.SharedKernel.csproj", "src/LIM.SharedKernel/"]
 RUN dotnet restore "src/LIM.WebApi/LIM.WebApi.csproj"
 COPY . .
 WORKDIR "/src/src/LIM.WebApi"
@@ -17,4 +22,4 @@ RUN dotnet publish "LIM.WebApi.csproj" -c Release -o /app/publish /p:UseAppHost=
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
-ENTRYPOINT ["dotnet", "LIM.WebApp.dll"]
+ENTRYPOINT ["dotnet", "LIM.WebApi.dll"]

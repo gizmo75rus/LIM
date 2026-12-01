@@ -17,7 +17,7 @@ LIM.SharedKernel - это ядро общей бизнес-логики и ин�
 
 ### Внешние библиотеки
 - **Autofac** (v6.5.0) - контейнер внедрения зависимостей
-- **Microsoft.Extensions.Configuration.Abstractions** (v6.0.0) - абстракции конфигурации
+- **Microsoft.Extensions.Configuration.Abstractions** (v8.0.0) - абстракции конфигурации
 - **Rebus** (v6.7.0) - инфраструктура для асинхронной коммуникации
 - **Rebus.Autofac** (v8.0.0) - интеграция Rebus с Autofac
 - **Rebus.Events** (v4.0.2) - поддержка событий в Rebus

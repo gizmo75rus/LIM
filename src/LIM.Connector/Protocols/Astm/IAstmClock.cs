@@ -1,6 +1,6 @@
 namespace LIM.Connector.Protocols.Astm;
 
-/// <summary>Small .NET 6-compatible seam for deterministic protocol deadlines.</summary>
+/// <summary>Monotonic clock seam for deterministic protocol deadlines.</summary>
 internal interface IAstmClock
 {
     TimeSpan Elapsed { get; }
