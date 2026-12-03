@@ -24,6 +24,7 @@
       <ProjectReference Include="..\..\src\LIM.Infrastructure\LIM.Infrastructure.csproj" />
       <ProjectReference Include="..\..\src\LIM.SharedKernel\LIM.SharedKernel.csproj" />
       <ProjectReference Include="..\..\src\LIM.Connector\LIM.Connector.csproj" />
+      <ProjectReference Include="..\..\src\LIM.LisAdapter\LIM.LisAdapter.csproj" />
     </ItemGroup>
 
     <ItemGroup>

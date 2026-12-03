@@ -33,12 +33,86 @@ The container explicitly listens on HTTP port 80. ASP.NET Core 8 images otherwis
 [default to port 8080](https://learn.microsoft.com/en-us/dotnet/core/compatibility/containers/8.0/aspnet-port).
 Configure application settings and PostgreSQL access for the deployment environment.
 
+## Локальное тестовое окружение
+
+В корне находится [`compose.yaml`](compose.yaml) с PostgreSQL 17, RabbitMQ 4
+с management UI и Redis 8. Нужен Docker Engine с Compose v2 и поддержкой Linux-контейнеров.
+Приложения LIM пока запускаются отдельно из IDE или через `dotnet run`.
+
+Из корня репозитория:
+
+```powershell
+Copy-Item .env.example .env
+docker compose config --quiet
+docker compose up -d --wait
+docker compose ps
+```
+
+`.env` содержит локальные настройки и исключён из Git. Пример содержит учётные
+данные только для тестового окружения; их можно изменить перед первым запуском.
+Если стандартный порт занят, измените соответствующий `*_PORT` в `.env`.
+Все опубликованные порты привязаны к `127.0.0.1`.
+
+| Сервис | Адрес на компьютере разработчика по умолчанию |
+| --- | --- |
+| PostgreSQL | `localhost:5432`, БД `lim_adapter`, пользователь `lim` |
+| RabbitMQ AMQP | `localhost:5672`, пользователь `lim`, virtual host `lim` |
+| RabbitMQ Management | [http://localhost:15672](http://localhost:15672) |
+| Redis | `localhost:6379`, пароль из `REDIS_PASSWORD` |
+
+Данные каждого сервиса сохраняются в отдельном именованном томе. Для Redis включён
+AOF. При **первом запуске с пустым томом PostgreSQL** автоматически применяется
+`src/LIM.LisAdapter/Persistence/Sql/001_initial.sql` к БД из `POSTGRES_DB`.
+При последующих запусках скрипт повторно не выполняется. Изменения схемы необходимо
+применять отдельно. Пользователи и пароли PostgreSQL/RabbitMQ также инициализируются
+при создании хранилища: изменение `.env` не меняет существующие учётные данные.
+
+Для запуска адаптера с параметрами из неизменённого `.env.example`:
+
+```powershell
+$env:ConnectionStrings__AdapterDatabase = 'Host=localhost;Port=5432;Database=lim_adapter;Username=lim;Password=lim_postgres_local_only'
+$env:RabbitMQ__ConnectionString = 'amqp://lim:lim_rabbit_local_only@localhost:5672/lim'
+$env:AdapterApi__SourceId = 'local-lis'
+$env:AdapterApi__ApiKey = 'local-lis-test-api-key-at-least-32-characters'
+$env:AdapterApi__AllowedInstrumentIds__0 = 'c2637d04-7c6d-4b26-a290-4ef47bbd1001'
+dotnet run --project src/LIM.LisAdapter --urls http://localhost:5080
+```
+
+Если `.env` изменён, скорректируйте строки подключения. Compose читает `.env` для
+контейнеров, но не экспортирует его в процесс `dotnet`. Спецсимволы имени пользователя,
+пароля и virtual host RabbitMQ в URI требуют URL-кодирования. Внутри сети Compose
+сервисы доступны по именам `postgres`, `rabbitmq`, `redis` и их стандартным портам.
+Redis пока предоставляется инфраструктурой; адаптер ещё не использует его.
+
+Проверки PostgreSQL адаптера можно запустить на этом окружении:
+
+```powershell
+$env:LIM_ADAPTER_TEST_POSTGRES = $env:ConnectionStrings__AdapterDatabase
+dotnet test tests/LIM.UnitTests/LIM.UnitTests.csproj --filter FullyQualifiedName~LisAdapter
+```
+
+Тесты создают и удаляют собственные временные БД, не изменяя БД адаптера.
+
+```powershell
+docker compose logs -f
+docker compose stop
+docker compose down
+```
+
+`stop` останавливает контейнеры, `down` также удаляет контейнеры и сеть, сохраняя
+тома. Команда `docker compose down --volumes` удаляет **все данные этого тестового
+окружения**, включая БД, сообщения RabbitMQ и Redis; используйте её только для полного сброса.
+
+Используются [официальные образы PostgreSQL](https://hub.docker.com/_/postgres),
+[RabbitMQ](https://hub.docker.com/_/rabbitmq) и [Redis](https://hub.docker.com/_/redis).
+Теги закреплены на основных версиях и получают обновления внутри них.
+
 ## План архитектуры интеграции с ЛИС
 
 Этот раздел фиксирует план дальнейшего развития. `LIM.Connector` и менеджмент
 оборудования уже существуют; для [LIM.ConnectorHost](src/LIM.ConnectorHost/README.md)
-и [LIM.LisAdapter](src/LIM.LisAdapter/README.md) созданы каталоги с описаниями
-назначения. Код, файлы проектов и подключение к сборке предстоит добавить.
+создан каталог с описанием назначения. В [LIM.LisAdapter](src/LIM.LisAdapter/README.md)
+реализован первый приёмный контур: REST заданий, PostgreSQL, Inbox/Outbox и Rebus.
 Ключ операций обмена согласован: `ConsumerInstrumentId` (`Guid`). Модель оборудования
 сохраняет отдельный `Instrument.Id` (`int`).
 

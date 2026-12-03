@@ -1,0 +1,37 @@
+@baseUrl = http://localhost:5080
+@apiKey = configure-your-api-key
+
+### Новое задание; версия 1. GUID назначает интеграция ЛИС.
+PUT {{baseUrl}}/api/v1/orders/529c0b58-1018-41ce-99af-8448b62b05e7
+X-Api-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "version": 1,
+  "isCancelled": false,
+  "order": {
+    "id": "529c0b58-1018-41ce-99af-8448b62b05e7",
+    "externalOrderId": "LIS-001",
+    "consumerInstrumentId": "c2637d04-7c6d-4b26-a290-4ef47bbd1001",
+    "specimen": { "barcode": "000123", "biomaterialType": 1 },
+    "patientContext": { "sex": 2, "age": null, "pregnancy": 0 },
+    "tests": [
+      { "id": "1a672405-8489-4b3a-8965-7064e6b7a736", "testId": "e50e6b85-2d25-45c1-8559-1ad4585cd8c1" }
+    ]
+  }
+}
+
+### Текущее состояние задания
+GET {{baseUrl}}/api/v1/orders/529c0b58-1018-41ce-99af-8448b62b05e7
+X-Api-Key: {{apiKey}}
+
+### Получение принятых результатов; чтение не подтверждает применение ЛИС
+GET {{baseUrl}}/api/v1/received-results?after=0&limit=100
+X-Api-Key: {{apiKey}}
+
+### Подтверждение применения ЛИС (замените ID на полученный)
+POST {{baseUrl}}/api/v1/received-results/accept
+X-Api-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "resultIds": ["cfc0997b-0152-4a15-a8ee-a33911cfabfa"] }
