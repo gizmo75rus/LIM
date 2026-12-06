@@ -2,7 +2,7 @@ name: lim-test
 
 services:
   postgres:
-    image: postgres:17
+    image: docker.io/library/postgres:17
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-lim_adapter}
@@ -21,7 +21,7 @@ services:
       start_period: 30s
 
   rabbitmq:
-    image: rabbitmq:4-management
+    image: docker.io/library/rabbitmq:4-management
     hostname: rabbitmq
     restart: unless-stopped
     environment:
@@ -41,7 +41,7 @@ services:
       start_period: 40s
 
   redis:
-    image: redis:8-alpine
+    image: docker.io/library/redis:8-alpine
     restart: unless-stopped
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?Copy .env.example to .env and set REDIS_PASSWORD}
