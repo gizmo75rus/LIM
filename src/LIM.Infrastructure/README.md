@@ -1,56 +1,53 @@
 # LIM.Infrastructure
 
-## Описание
+Инфраструктура менеджмента оборудования на .NET 8. Проект зависит от
+`LIM.ApplicationCore` и `LIM.SharedKernel`; `LIM.WebApi` подключает его для работы
+с БД, пользователями и сервисами. ApplicationCore не ссылается на Infrastructure.
 
-LIM.Infrastructure - это инфраструктурный слой проекта LIM (Laboratory Information Management). Этот проект содержит реализации инфраструктурных компонентов, необходимых для работы приложения, включая данные, конфигурации и сервисы.
+## Состав
 
-## Назначение
+| Каталог | Реализация |
+| --- | --- |
+| `Data` | `AppDbContext`, конфигурации сущностей менеджмента и `EfRepository` |
+| `Identity` | JWT через `AuthManager`, текущий пользователь HTTP и системный пользователь |
+| `ServiceConfiguration` | Регистрация PostgreSQL/InMemory, Identity и операции инициализации БД |
+| `Serilog` | Настройка логирования |
+| `Helpers` | Вспомогательные настройки модели EF |
 
-Проект LIM.Infrastructure служит для:
+`EfRepository` реализует `IRepository` из SharedKernel. Чтение `Record<T>` использует
+`AsNoTracking`; операции изменения вызывают `SaveChangesAsync`.
+`ServiceModule` регистрирует реализации `IService` и `IRepository` через Autofac
+с областью жизни lifetime scope.
 
-1. **Реализации данных** - предоставление доступа к данным через Entity Framework Core
-2. **Конфигурация приложения** - настройка и управление конфигурацией
-3. **Сервисы инфраструктуры** - реализация сервисов, зависящих от внешних библиотек
-4. **Подключение к базе данных** - реализация подключения к PostgreSQL с использованием Entity Framework Core
+Контекст использует PostgreSQL через Npgsql. Параметр подключения по умолчанию —
+`ConnectionStrings:AppDbContext`. `AddInMemoryDbContext` нужен для изолированных тестов
+и не заменяет проверку поведения настоящей PostgreSQL.
 
-## Зависимости
+## Инициализация БД
 
-### Внешние библиотеки
-- **EFCore.NamingConventions** (v8.0.3) - правила именования для EF Core
-- **Microsoft.AspNetCore.Authentication.JwtBearer** (v8.0.34) - аутентификация через JWT токены
-- **Microsoft.EntityFrameworkCore** (v8.0.34) - ORM для работы с базой данных
-- **Microsoft.EntityFrameworkCore.InMemory** (v8.0.34) - in-memory провайдер EF Core для тестирования
-- **Npgsql.EntityFrameworkCore.PostgreSQL** (v8.0.11) - провайдер PostgreSQL для EF Core
-- **Serilog.Extensions** (v2.2.2) - расширения для Serilog
+| Метод | Поведение |
+| --- | --- |
+| `EnsureDbCreated` | Синхронно удаляет БД и создаёт заново |
+| `EnsureDbCreatedAsync` | Создаёт отсутствующую БД через EF EnsureCreated |
+| `EnsureDbDropCreatedAsync` | Асинхронно удаляет БД и создаёт заново |
+| `MigrateDbContextAsync` | Вызывает EF MigrateAsync |
 
-### Внутренние зависимости
-- **LIM.ApplicationCore** - ссылка на бизнес-логику приложения
-- **LIM.SharedKernel** - ссылка на общие компоненты системы
+В репозитории нет набора EF-миграций Infrastructure. Наличие метода `MigrateDbContextAsync`
+не означает, что схема менеджмента уже версионируется миграциями. В режиме Development
+WebApi вызывает разрушающий `EnsureDbCreated`: используйте отдельную разработческую БД.
 
-## Архитектура
+LisAdapter использует собственный `AdapterDbContext` и SQL-скрипты, не подключая
+этот проект. Локальный журнал ConnectorHost также реализован отдельно.
 
-LIM.Infrastructure реализует следующую архитектурную структуру:
-- Контекст базы данных (DbContext)
-- Репозитории данных
-- Сервисы инфраструктуры
-- Конфигурации и настройки
-- Миграции базы данных
+## Зависимости и подключение
 
-## Использование
+Основные пакеты: EF Core 8, Npgsql, EFCore.NamingConventions, JwtBearer и Serilog.
+Точные версии находятся в [LIM.Infrastructure.csproj](LIM.Infrastructure.csproj).
+Проект используется через `ProjectReference`, например из корня репозитория:
 
-Проект используется в основном слое приложения (ApplicationCore) и веб-интерфейсе (WebApi) для:
-- Подключения к базе данных
-- Реализации репозиториев данных
-- Настройки сервисов инфраструктуры
-- Обеспечения доступа к данным
-
-Для добавления ссылки в другой проект используйте:
-```xml
-<PackageReference Include="LIM.Infrastructure" Version="1.0.0" />
+```powershell
+dotnet add src/LIM.WebApi/LIM.WebApi.csproj reference src/LIM.Infrastructure/LIM.Infrastructure.csproj
 ```
 
-или
-
-```bash
-dotnet add reference LIM.Infrastructure.csproj
-```
+Тесты находятся в [LIM.UnitTests](../../tests/LIM.UnitTests/README.md): репозиторий
+с InMemory, построение PostgreSQL-модели без соединения, текущий пользователь и JWT.
