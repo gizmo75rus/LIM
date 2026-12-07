@@ -57,7 +57,7 @@ public sealed class LocalConfigStoreTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         await File.WriteAllTextAsync(FilePath, "broken-json");
-        Assert.Null(await new LocalConfigStore(FilePath).LoadAsync());
+        await Assert.ThrowsAsync<IOException>(() => new LocalConfigStore(FilePath).LoadAsync());
         Assert.Equal("broken-json", await File.ReadAllTextAsync(FilePath));
     }
 

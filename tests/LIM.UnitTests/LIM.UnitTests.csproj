@@ -33,8 +33,5 @@
       <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
-    <ItemGroup>
-      <Compile Remove="LisAdapter\AdapterModelTests.cs" />
-    </ItemGroup>
 
 </Project>

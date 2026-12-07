@@ -7,7 +7,7 @@
 /data/journal/
 /connector-host.json
 /logs/
-/src/LIM.ConnectorHost/data/
+/src/LIM.ConnectorHost/data/journal/
 /src/LIM.ConnectorHost/connector-host.json
 /src/LIM.ConnectorHost/logs/
 

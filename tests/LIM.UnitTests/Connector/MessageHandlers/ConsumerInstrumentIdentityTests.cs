@@ -17,17 +17,18 @@ public sealed class ConsumerInstrumentIdentityTests
     {
         var first = new TestHost(); var second = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        data.Setup(service => service.SaveMessageAsync(It.IsAny<IReceivedInstrumentMessage>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
         var checkpoints = new ConcurrentBag<Guid>();
-        data.Setup(service => service.SaveCheckpoint(It.IsAny<Guid>(), It.IsAny<MessageCheckpoint>()))
-            .Callback<Guid, MessageCheckpoint>((id, _) => checkpoints.Add(id));
-        data.Setup(service => service.GetOrders(ConsumerInstrumentIds.Primary, "SHARED")).Returns(new[]
+        data.Setup(service => service.SaveRecordAsync(It.IsAny<IProtocolRecord>(), It.IsAny<CancellationToken>()))
+            .Callback<IProtocolRecord, CancellationToken>((record, _) => checkpoints.Add(record.Context.ConsumerInstrumentId)).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(service => service.GetOrdersAsync(ConsumerInstrumentIds.Primary, "SHARED", It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(new[]
         {
-            new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "SHARED", Analyses = new() { new Analysis("1", "GLU") } }
-        });
-        data.Setup(service => service.GetOrders(ConsumerInstrumentIds.Secondary, "SHARED")).Returns(new[]
+            TestAssignments.Create(ConsumerInstrumentIds.Primary, "SHARED", BiomaterialType.Serum, Sex.Unknown, ("1", "GLU"))
+        }));
+        data.Setup(service => service.GetOrdersAsync(ConsumerInstrumentIds.Secondary, "SHARED", It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(new[]
         {
-            new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Secondary, Barcode = "SHARED", Analyses = new() { new Analysis("2", "ALT") } }
-        });
+            TestAssignments.Create(ConsumerInstrumentIds.Secondary, "SHARED", BiomaterialType.Serum, Sex.Unknown, ("2", "ALT"))
+        }));
         await using var firstHandler = new Saphir400MessageHandler(first, NullLogger<Saphir400MessageHandler>.Instance,
             new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         await using var secondHandler = new Saphir400MessageHandler(second, NullLogger<Saphir400MessageHandler>.Instance,
@@ -44,8 +45,8 @@ public sealed class ConsumerInstrumentIdentityTests
         Assert.DoesNotContain(second.Sent, record => record.Contains("GLU"));
         Assert.Equal(3, checkpoints.Count(id => id == ConsumerInstrumentIds.Primary));
         Assert.Equal(3, checkpoints.Count(id => id == ConsumerInstrumentIds.Secondary));
-        data.Verify(service => service.GetOrders(ConsumerInstrumentIds.Primary, "SHARED"), Times.Once);
-        data.Verify(service => service.GetOrders(ConsumerInstrumentIds.Secondary, "SHARED"), Times.Once);
+        data.Verify(service => service.GetOrdersAsync(ConsumerInstrumentIds.Primary, "SHARED", It.IsAny<CancellationToken>()), Times.Once);
+        data.Verify(service => service.GetOrdersAsync(ConsumerInstrumentIds.Secondary, "SHARED", It.IsAny<CancellationToken>()), Times.Once);
         data.VerifyAll();
     }
 
@@ -54,16 +55,16 @@ public sealed class ConsumerInstrumentIdentityTests
     {
         var host = new TestHost(); var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
         var raw = MessageFixtures.Read("medical-result.hl7");
-        data.Setup(service => service.SaveResult(ConsumerInstrumentIds.Primary, It.IsAny<InstrumentResult>()));
-        data.Setup(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", raw));
+        data.Setup(service => service.AcceptResultAsync(It.Is<IReceivedTestResult>(item => item.ConsumerInstrumentId == ConsumerInstrumentIds.Primary), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(service => service.SaveMessageAsync(It.Is<IReceivedInstrumentMessage>(item => (item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary) && (item.Context.RemoteAddress == "127.0.0.1") && (item.RawMessage == raw)), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
         var options = new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary };
         await using var handler = new MedicalSystemMessageHandler(host, NullLogger<MedicalSystemMessageHandler>.Instance, options, data.Object);
         options.ConsumerInstrumentId = ConsumerInstrumentIds.Secondary;
 
         host.Receive(raw); await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
-        data.Verify(service => service.SaveResult(ConsumerInstrumentIds.Primary, It.IsAny<InstrumentResult>()), Times.Once);
-        data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", raw), Times.Once);
+        data.Verify(service => service.AcceptResultAsync(It.Is<IReceivedTestResult>(item => item.ConsumerInstrumentId == ConsumerInstrumentIds.Primary), It.IsAny<CancellationToken>()), Times.Once);
+        data.Verify(service => service.SaveMessageAsync(It.Is<IReceivedInstrumentMessage>(item => (item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary) && (item.Context.RemoteAddress == "127.0.0.1") && (item.RawMessage == raw)), It.IsAny<CancellationToken>()), Times.Once);
         data.VerifyNoOtherCalls();
     }
 

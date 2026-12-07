@@ -21,17 +21,17 @@ public sealed class MiuraManualMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        var checkpoints = new List<MessageCheckpoint>();
+        var checkpoints = new List<IProtocolRecord>();
         var records = Records("results.wire");
         // TestHost already represents the logical record boundary. CR is added here only to exercise
         // the handler. Full CR-less wire support is exercised separately in MiuraHostTests.
         var message = string.Join('\r', records) + '\r';
-        data.Setup(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.IsAny<MessageCheckpoint>()))
-            .Callback<Guid, MessageCheckpoint>((_, checkpoint) => checkpoints.Add(checkpoint));
-        data.Setup(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", message));
-        var results = new List<InstrumentResult>();
-        data.Setup(service => service.SaveResult(ConsumerInstrumentIds.Primary, It.IsAny<InstrumentResult>()))
-            .Callback<Guid, InstrumentResult>((_, result) => results.Add(result));
+        data.Setup(service => service.SaveRecordAsync(It.Is<IProtocolRecord>(item => item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary), It.IsAny<CancellationToken>()))
+            .Callback<IProtocolRecord, CancellationToken>((checkpoint, _) => checkpoints.Add(checkpoint)).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(service => service.SaveMessageAsync(It.Is<IReceivedInstrumentMessage>(item => (item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary) && (item.Context.RemoteAddress == "127.0.0.1") && (item.RawMessage == message)), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        var results = new List<IReceivedTestResult>();
+        data.Setup(service => service.AcceptResultAsync(It.Is<IReceivedTestResult>(item => item.ConsumerInstrumentId == ConsumerInstrumentIds.Primary), It.IsAny<CancellationToken>()))
+            .Callback<IReceivedTestResult, CancellationToken>((result, _) => results.Add(result)).ReturnsAsync(AcceptanceStatus.Accepted);
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
 
@@ -40,13 +40,13 @@ public sealed class MiuraManualMessageHandlerTests
         Assert.Empty(errors);
         Assert.Equal(8, checkpoints.Count);
         Assert.True(checkpoints[^1].IsComplete);
-        Assert.Equal("R|1|^^^f7|2.247595|mg/l|1.2000:5.3000|N||F||admin|||Miura\r", checkpoints[3].Record);
-        Assert.Equal("C|1|I|BOR||\r", checkpoints[4].Record);
-        Assert.Equal("R|2|^^^f1|1.1|mg/l|1.2000:3.1000|L||F||admin|||Miura\r", checkpoints[6].Record);
-        Assert.Equal(new[] { "f7", "f1" }, results.Select(result => result.TestCode));
+        Assert.Equal("R|1|^^^f7|2.247595|mg/l|1.2000:5.3000|N||F||admin|||Miura\r", checkpoints[3].Text);
+        Assert.Equal("C|1|I|BOR||\r", checkpoints[4].Text);
+        Assert.Equal("R|2|^^^f1|1.1|mg/l|1.2000:3.1000|L||F||admin|||Miura\r", checkpoints[6].Text);
+        Assert.Equal(new[] { "f7", "f1" }, results.Select(result => result.InstrumentTestCode));
         Assert.Equal("BOR", Assert.Single(results[0].Details!.Comments).Text);
         Assert.Empty(results[1].Details!.Comments);
-        data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", message), Times.Once);
+        data.Verify(service => service.SaveMessageAsync(It.Is<IReceivedInstrumentMessage>(item => (item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary) && (item.Context.RemoteAddress == "127.0.0.1") && (item.RawMessage == message)), It.IsAny<CancellationToken>()), Times.Once);
         data.VerifyAll();
     }
 
@@ -55,12 +55,12 @@ public sealed class MiuraManualMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.IsAny<MessageCheckpoint>()));
-        data.Setup(service => service.GetOrders(ConsumerInstrumentIds.Primary, null)).Returns(new[]
+        data.Setup(service => service.SaveMessageAsync(It.IsAny<IReceivedInstrumentMessage>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(service => service.SaveRecordAsync(It.Is<IProtocolRecord>(item => item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(service => service.GetOrdersAsync(ConsumerInstrumentIds.Primary, null, It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(new[]
         {
-            new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "6549909368", Biomaterial = Biomaterial.Serum, Patient = new Patient { Gender = PatientGender.Male },
-                Analyses = new() { new Analysis("", "f7"), new Analysis("", "f1") } }
-        });
+            TestAssignments.Create(ConsumerInstrumentIds.Primary, "6549909368", BiomaterialType.Serum, Sex.Male, ("", "f7"), ("", "f1"))
+        }));
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
         // Synthetic Q defined by §5.8. The PDF's standalone Q example requests results (F), not orders.

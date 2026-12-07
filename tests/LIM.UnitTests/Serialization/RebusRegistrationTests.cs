@@ -21,21 +21,25 @@ namespace LIM.UnitTests.Serialization;
 public sealed class RebusRegistrationTests
 {
     [Fact]
-    public void ConnectorHost_ResolvesManagerHandlersAndHostedServicesFromOneContainer()
+    public void ConnectorHost_ResolvesManagerHandlersAndHostedServicesFromNativeContainer()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        using var directory = new LIM.UnitTests.Connector.TestDoubles.TestDirectory();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectorHost:JournalDirectory"] = directory.File("journal"),
+            ["ConnectorHost:ConfigFile"] = directory.File("config.json")
+        }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
         services.AddConnectorHost(configuration);
-        services.AddSingleton(Mock.Of<IConnectionMultiplexer>());
-        var builder = new ContainerBuilder();
-        builder.Populate(services);
-        builder.RegisterModule(new AutofacRebusModule("ConnectorHost:RabbitMQConnection", typeof(OrderChangedHandler).Assembly));
-        builder.RegisterInstance(Mock.Of<IBus>());
-        using var container = builder.Build(ContainerBuildOptions.IgnoreStartableComponents);
-        var manager = container.Resolve<IConnectorManager>();
-        Assert.Contains(container.Resolve<IEnumerable<IHostedService>>(), service => ReferenceEquals(manager, service));
-        Assert.IsType<OrderChangedHandler>(Assert.Single(container.Resolve<IEnumerable<IHandleMessages<OrderChanged>>>()));
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var manager = provider.GetRequiredService<IConnectorManager>();
+        Assert.Contains(provider.GetServices<IHostedService>(), service => ReferenceEquals(manager, service));
+        Assert.IsType<OrderChangedHandler>(provider.GetRequiredService<OrderChangedHandler>());
+        Assert.IsType<ConnectorCommandHandler>(provider.GetRequiredService<ConnectorCommandHandler>());
+        Assert.IsType<ExportResultHandler>(provider.GetRequiredService<ExportResultHandler>());
+        Assert.IsType<LIM.ConnectorHost.Data.InstrumentDataService>(provider.GetRequiredService<IInstrumentDataService>());
     }
 
     [Fact]

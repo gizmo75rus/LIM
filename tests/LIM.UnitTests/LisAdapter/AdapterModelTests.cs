@@ -20,6 +20,13 @@ public sealed class AdapterModelTests
         Assert.Contains("order_revisions", schema);
         Assert.Contains("incoming_messages", schema);
         Assert.Contains("outbox", schema);
+        Assert.Contains("instrument_events", schema);
+        Assert.Contains("DestinationQueue", schema);
+        Assert.Contains("IsWriteAttempt", schema);
+        Assert.Contains("Profile", schema);
+        Assert.Equal("instrument_events", db.Model.FindEntityType(typeof(ReceivedInstrumentEvent))!.GetTableName());
+        Assert.Contains(db.Model.FindEntityType(typeof(StoredOrder))!.GetIndexes(),
+            index => index.Properties.Select(property => property.Name).SequenceEqual(new[] { "SourceId", "ConsumerInstrumentId" }));
         Assert.Contains("inbox", schema);
         Assert.DoesNotContain("AspNetUsers", schema);
     }

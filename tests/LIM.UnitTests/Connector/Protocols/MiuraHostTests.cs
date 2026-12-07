@@ -24,8 +24,8 @@ public sealed class MiuraHostTests
         var channel = new TestTransportChannel();
         await using var host = Create(channel);
         var data = new Mock<IInstrumentDataService>();
-        var results = new List<InstrumentResult>();
-        data.Setup(service => service.SaveResult(ConsumerInstrumentIds.Primary, It.IsAny<InstrumentResult>())).Callback<Guid, InstrumentResult>((_, result) => results.Add(result));
+        var results = new List<IReceivedTestResult>();
+        data.Setup(service => service.AcceptResultAsync(It.Is<IReceivedTestResult>(item => item.ConsumerInstrumentId == ConsumerInstrumentIds.Primary), It.IsAny<CancellationToken>())).Callback<IReceivedTestResult, CancellationToken>((result, _) => results.Add(result)).ReturnsAsync(AcceptanceStatus.Accepted);
         await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
         var exchange = MessageFixtures.ReadWireExchange("Miura/RevF/results.wire");
@@ -44,9 +44,9 @@ public sealed class MiuraHostTests
         }
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Empty(errors);
-        Assert.Equal(new[] { "f7", "f1" }, results.Select(result => result.TestCode));
+        Assert.Equal(new[] { "f7", "f1" }, results.Select(result => result.InstrumentTestCode));
         Assert.All(results, result => Assert.Equal("6549909368", result.Barcode));
-        Assert.Equal("2.247595", results[0].Value); Assert.Equal("1.1", results[1].Value);
+        Assert.Equal("2.247595", results[0].Value!.RawValue); Assert.Equal("1.1", results[1].Value!.RawValue);
         Assert.Equal("BOR", Assert.Single(results[0].Details!.Comments).Text); Assert.Empty(results[1].Details!.Comments);
         Assert.Equal("", results[0].ObservationTime); // Optional in revision F; never fabricate a timestamp.
         Assert.Contains("\u00023O|", results[0].RawMessage, StringComparison.Ordinal);
@@ -55,7 +55,7 @@ public sealed class MiuraHostTests
         channel.ReceiveBytes(exchange[^1].Data); await host.FlushAsync();
         Assert.Equal(AstmSessionState.Neutral, host.SessionState);
         Assert.Empty(channel.SentBytes);
-        data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, "127.0.0.1", It.IsAny<string>()), Times.Exactly(8));
+        data.Verify(service => service.SaveMessageAsync(It.Is<IReceivedInstrumentMessage>(item => (item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary) && (item.Context.RemoteAddress == "127.0.0.1")), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

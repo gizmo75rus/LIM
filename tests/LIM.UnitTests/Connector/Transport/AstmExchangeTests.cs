@@ -33,7 +33,7 @@ public sealed class AstmExchangeTests
         try
         {
             var data = new Mock<IInstrumentDataService>();
-            data.Setup(service => service.GetOrders(ConsumerInstrumentIds.Primary, "BAR")).Returns(new[] { new Order { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Barcode = "BAR", Patient = new Patient { ExternalId = "PAT", LastName = "“Name” €" }, Analyses = new() { new Analysis("1", profile == InstrumentProfile.Miura ? "f7" : "GLU") } } });
+            data.Setup(service => service.GetOrdersAsync(ConsumerInstrumentIds.Primary, "BAR", It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(new[] { TestAssignments.Create(ConsumerInstrumentIds.Primary, "BAR", BiomaterialType.Serum, Sex.Unknown, ("1", profile == InstrumentProfile.Miura ? "f7" : "GLU")) }));
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = mode, Port = port },
@@ -89,10 +89,10 @@ public sealed class AstmExchangeTests
             else
             {
                 Assert.Contains(records, record => record.StartsWith("O|1|BAR^0^3^1||^^^GLU|"));
-                Assert.Contains(records, record => record.Contains("“Name” €"));
+                Assert.Contains("P|1\r", records);
                 Assert.Equal("L|1|F\r", records[^1]);
             }
-            data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.IsComplete)), Times.Once);
+            data.Verify(service => service.SaveRecordAsync(It.Is<IProtocolRecord>(item => item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary && (item.IsComplete)), It.IsAny<CancellationToken>()), Times.Once);
             timeout.Cancel();
             await run.WaitAsync(TimeSpan.FromSeconds(3));
         }
@@ -110,9 +110,9 @@ public sealed class AstmExchangeTests
             var data = new Mock<IInstrumentDataService>();
             var saved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var secondHeader = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            data.Setup(service => service.SaveMessage(ConsumerInstrumentIds.Primary, It.IsAny<string>(), It.IsAny<string>())).Callback(() => saved.TrySetResult(true));
-            data.Setup(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-2")))
-                .Callback(() => secondHeader.TrySetResult(true));
+            data.Setup(service => service.SaveMessageAsync(It.Is<IReceivedInstrumentMessage>(item => (item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary)), It.IsAny<CancellationToken>())).Callback(() => saved.TrySetResult(true)).ReturnsAsync(AcceptanceStatus.Accepted);
+            data.Setup(service => service.SaveRecordAsync(It.Is<IProtocolRecord>(item => item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary && (item.Context.ExternalMessageId == "MESSAGE-2")), It.IsAny<CancellationToken>()))
+                .Callback(() => secondHeader.TrySetResult(true)).ReturnsAsync(AcceptanceStatus.Accepted);
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = TransportMode.Client, Port = ((IPEndPoint)listener.LocalEndpoint).Port },
@@ -134,9 +134,9 @@ public sealed class AstmExchangeTests
             await connector.DisposeAsync();
             await run.WaitAsync(timeout.Token);
 
-            data.Verify(service => service.SaveMessage(ConsumerInstrumentIds.Primary, It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(5));
-            data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-1" && checkpoint.IsComplete)), Times.Once);
-            data.Verify(service => service.SaveCheckpoint(ConsumerInstrumentIds.Primary, It.Is<MessageCheckpoint>(checkpoint => checkpoint.MessageId == "MESSAGE-2" && checkpoint.IsComplete)), Times.Never);
+            data.Verify(service => service.SaveMessageAsync(It.Is<IReceivedInstrumentMessage>(item => (item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary)), It.IsAny<CancellationToken>()), Times.Once);
+            data.Verify(service => service.SaveRecordAsync(It.Is<IProtocolRecord>(item => item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary && (item.Context.ExternalMessageId == "MESSAGE-1" && item.IsComplete)), It.IsAny<CancellationToken>()), Times.Once);
+            data.Verify(service => service.SaveRecordAsync(It.Is<IProtocolRecord>(item => item.Context.ConsumerInstrumentId == ConsumerInstrumentIds.Primary && (item.Context.ExternalMessageId == "MESSAGE-2" && item.IsComplete)), It.IsAny<CancellationToken>()), Times.Never);
         }
         finally { listener.Stop(); }
     }
@@ -149,10 +149,10 @@ public sealed class AstmExchangeTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try
         {
-            var saved = new TaskCompletionSource<InstrumentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var saved = new TaskCompletionSource<IReceivedTestResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             var data = new Mock<IInstrumentDataService>();
-            data.Setup(service => service.SaveResult(ConsumerInstrumentIds.Primary, It.IsAny<InstrumentResult>()))
-                .Callback<Guid, InstrumentResult>((_, result) => saved.TrySetResult(result));
+            data.Setup(service => service.AcceptResultAsync(It.Is<IReceivedTestResult>(item => item.ConsumerInstrumentId == ConsumerInstrumentIds.Primary), It.IsAny<CancellationToken>()))
+                .Callback<IReceivedTestResult, CancellationToken>((result, _) => saved.TrySetResult(result)).ReturnsAsync(AcceptanceStatus.Accepted);
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = TransportMode.Client, Port = ((IPEndPoint)listener.LocalEndpoint).Port },
@@ -172,7 +172,7 @@ public sealed class AstmExchangeTests
             for (var index = 0; index < records.Length; index++)
                 await SendRecordAsync(stream, index + 1, records[index], timeout.Token, connector.Host.Channel.Encoding);
             var result = await saved.Task.WaitAsync(timeout.Token);
-            Assert.Equal("µmol/l", result.Units);
+            Assert.Equal("µmol/l", result.Value!.Unit);
             Assert.Equal("“approved” €", Assert.Single(result.Details!.Comments).Text);
             await WriteControlAsync(stream, EOT, timeout.Token);
             timeout.Cancel();
