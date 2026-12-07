@@ -1,3 +1,5 @@
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Enums;
 using System.Text;
 using LIM.Connector.Abstraction;
 using LIM.Connector.Configuration;

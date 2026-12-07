@@ -1,3 +1,5 @@
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Enums;
 using LIM.Connector.Abstraction;
 using LIM.Connector.Configuration;
 using LIM.Connector.Core;
@@ -23,7 +25,7 @@ public sealed class Saphir400MessageHandler : AstmMessageHandlerBase
             if (!fields[2].Contains(message.ComponentDelimiter)) continue;
             var barcode = fields[2].Split(message.ComponentDelimiter)[^1].Trim();
             if (barcode.Length == 0) continue;
-            var analyses = Data.GetOrders(Instrument.Id, barcode).SelectMany(order => order.Analyses).ToList();
+            var analyses = (await GetOrdersAsync(barcode).ConfigureAwait(false)).SelectMany(order => order.Tests).ToList();
             records.Add($"P|{patientNumber++}");
             if (analyses.Count == 0)
             {

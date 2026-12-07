@@ -19,13 +19,14 @@ public sealed class OrderMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        if (profile == InstrumentProfile.Saphir400) data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
-        var instrument = new InstrumentOptions { Id = 73, Profile = profile };
-        data.Setup(d => d.GetOrders(73, "BAR-1")).Returns(new[]
+        if (profile != InstrumentProfile.AU480) data.Setup(service => service.SaveMessageAsync(It.IsAny<IReceivedInstrumentMessage>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        if (profile == InstrumentProfile.Saphir400) data.Setup(d => d.SaveRecordAsync(It.IsAny<IProtocolRecord>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        var instrument = new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Secondary, Profile = profile };
+        data.Setup(d => d.GetOrdersAsync(ConsumerInstrumentIds.Secondary, "BAR-1", It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(new[]
         {
-            new Order { Id = "ORDER-1", InstrumentId = 73, Barcode = "BAR-1", Analyses = new() { new Analysis("030", "GLU") { Id = "A1" } } },
-            new Order { Id = "ORDER-2", InstrumentId = 73, Barcode = "BAR-1", Analyses = new() { new Analysis("039", "ALT") { Id = "A2" } } }
-        });
+            TestAssignments.Create(ConsumerInstrumentIds.Secondary, "BAR-1", BiomaterialType.Serum, Sex.Unknown, ("030", "GLU")),
+            TestAssignments.Create(ConsumerInstrumentIds.Secondary, "BAR-1", BiomaterialType.Serum, Sex.Unknown, ("039", "ALT"))
+        }));
         await using IMessageHandler handler = profile switch
         {
             InstrumentProfile.Saphir400 => new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance, instrument, data.Object),
@@ -52,21 +53,22 @@ public sealed class OrderMessageHandlerTests
     }
 
     [Theory]
-    [InlineData(Biomaterial.Serum, PatientGender.Female, "S", "F")]
-    [InlineData(Biomaterial.Urine, PatientGender.Male, "U", "M")]
-    [InlineData(Biomaterial.Unknown, PatientGender.Unknown, "S", "M")]
-    public async Task Receive_MiuraQuery_MapsCommonOrderValuesToProtocol(Biomaterial material, PatientGender gender, string expectedMaterial, string expectedGender)
+    [InlineData(BiomaterialType.Serum, Sex.Female, "S", "F")]
+    [InlineData(BiomaterialType.Urine, Sex.Male, "U", "M")]
+    [InlineData(BiomaterialType.Unknown, Sex.Unknown, "S", "U")]
+    public async Task Receive_MiuraQuery_MapsCommonOrderValuesToProtocol(BiomaterialType material, Sex gender, string expectedMaterial, string expectedGender)
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
-        data.Setup(d => d.GetOrders(73, null)).Returns(new[]
+        data.Setup(service => service.SaveMessageAsync(It.IsAny<IReceivedInstrumentMessage>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(d => d.SaveRecordAsync(It.IsAny<IProtocolRecord>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(d => d.GetOrdersAsync(ConsumerInstrumentIds.Secondary, null, It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(new[]
         {
-            new Order { InstrumentId = 73, Barcode = "BAR", Biomaterial = material, Patient = new Patient { Gender = gender }, Analyses = new() { new Analysis("1", "GLU") } }
-        });
-        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 73 }, data.Object);
+            TestAssignments.Create(ConsumerInstrumentIds.Secondary, "BAR", material, gender, ("1", "f7"))
+        }));
+        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Secondary }, data.Object);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         var record = Assert.Single(host.Sent, message => message.StartsWith("O|"));
@@ -81,41 +83,54 @@ public sealed class OrderMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
-        data.Setup(d => d.GetOrders(42, null)).Returns(new[]
+        data.Setup(service => service.SaveMessageAsync(It.IsAny<IReceivedInstrumentMessage>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(d => d.SaveRecordAsync(It.IsAny<IProtocolRecord>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(d => d.GetOrdersAsync(ConsumerInstrumentIds.Primary, null, It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(new[]
         {
-            new Order { Id = "ORDER-1", InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Serum, Analyses = new() { new Analysis("1", "GLU") } },
-            new Order { Id = "ORDER-2", InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.Urine, Analyses = new() { new Analysis("2", "ALT") } }
-        });
-        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+            TestAssignments.Create(ConsumerInstrumentIds.Primary, "BAR", BiomaterialType.Serum, Sex.Unknown, ("1", "f7")),
+            TestAssignments.Create(ConsumerInstrumentIds.Primary, "BAR", BiomaterialType.Urine, Sex.Unknown, ("2", "f1"))
+        }));
+        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(new[] { "P|1|\r", "P|2|\r" }, host.Sent.Where(message => message.StartsWith("P|")));
-        Assert.All(host.Sent.Where(message => message.StartsWith("O|")), record => Assert.StartsWith("O|1|BAR|BAR|", record));
-        Assert.Contains(host.Sent, record => record.Contains("^^^GLU") && record.Split('|')[15] == "S");
-        Assert.Contains(host.Sent, record => record.Contains("^^^ALT") && record.Split('|')[15] == "U");
+        Assert.All(host.Sent.Where(message => message.StartsWith("O|")), record => Assert.StartsWith("O|1|BAR||", record));
+        Assert.Contains(host.Sent, record => record.Contains("^^^f7") && record.Split('|')[15] == "S");
+        Assert.Contains(host.Sent, record => record.Contains("^^^f1") && record.Split('|')[15] == "U");
         data.VerifyAll();
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Receive_MiuraWithoutAnalyses_ReturnsEmptyWorkList(bool hasOrder)
+    public async Task Receive_MiuraEmptyOrInvalidAssignment_DistinguishesNoWorkFromInvalidOrder(bool hasOrder)
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
-        data.Setup(d => d.GetOrders(42, null)).Returns(hasOrder ? new[] { new Order { InstrumentId = 42, Barcode = "BAR" } } : Array.Empty<Order>());
-        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+        data.Setup(service => service.SaveMessageAsync(It.IsAny<IReceivedInstrumentMessage>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(d => d.SaveRecordAsync(It.IsAny<IProtocolRecord>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(d => d.GetOrdersAsync(ConsumerInstrumentIds.Primary, null, It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(hasOrder ? new[] { TestAssignments.Create(ConsumerInstrumentIds.Primary, "BAR", BiomaterialType.Serum, Sex.Unknown) } : Array.Empty<OrderQueryResult>()));
+        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
+
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
-        Assert.Equal(2, host.Sent.Count);
-        Assert.StartsWith("H|", host.Sent.First());
-        Assert.Equal("L|1|N\r", host.Sent.Last());
+        if (hasOrder)
+        {
+            Assert.Empty(host.Sent);
+            Assert.NotEmpty(errors); // An order without tests violates the shared contract.
+        }
+        else
+        {
+            Assert.Empty(errors);
+            Assert.Equal(2, host.Sent.Count);
+            Assert.StartsWith("H|", host.Sent.First());
+            Assert.Equal("L|1|I\r", host.Sent.Last());
+        }
         data.VerifyAll();
     }
 
@@ -124,15 +139,16 @@ public sealed class OrderMessageHandlerTests
     {
         var host = new TestHost();
         var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
-        data.Setup(d => d.SaveCheckpoint(It.IsAny<int>(), It.IsAny<MessageCheckpoint>()));
-        data.Setup(d => d.GetOrders(42, null)).Returns(new[]
+        data.Setup(service => service.SaveMessageAsync(It.IsAny<IReceivedInstrumentMessage>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(d => d.SaveRecordAsync(It.IsAny<IProtocolRecord>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(d => d.GetOrdersAsync(ConsumerInstrumentIds.Primary, null, It.IsAny<CancellationToken>())).ReturnsAsync(TestAssignments.Combine(new[]
         {
-            new Order { InstrumentId = 42, Barcode = "BAR", Biomaterial = Biomaterial.WholeBlood, Analyses = new() { new Analysis("1", "GLU") } }
-        });
-        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { Id = 42 }, data.Object);
+            TestAssignments.Create(ConsumerInstrumentIds.Primary, "BAR", BiomaterialType.WholeBlood, Sex.Unknown, ("1", "f7"))
+        }));
+        await using var handler = new MiuraMessageHandler(host, NullLogger<MiuraMessageHandler>.Instance, new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
         var errors = new List<string>(); handler.Error += (_, error) => errors.Add(error);
 
-        host.Receive("H|\\^&|header\rQ|1|ALL\rL|1|N\r"); host.Complete();
+        host.Receive("H|\\^&|header\rQ|1|ALL||ALL||||||||O\rL|1|N\r"); host.Complete();
         await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Empty(host.Sent);

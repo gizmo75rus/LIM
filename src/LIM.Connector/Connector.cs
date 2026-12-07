@@ -29,20 +29,22 @@ public sealed class Connector : IAsyncDisposable
         ITransportChannel channel = transport.Mode == TransportMode.Server
             ? new TcpChannelServer(transport, loggerFactory.CreateLogger<TcpChannelServer>())
             : new TcpChannelClient(transport, loggerFactory.CreateLogger<TcpChannelClient>());
+        channel = new JournaledTransportChannel(channel, data, options.Instrument.ConsumerInstrumentId, options.Instrument.Profile,
+            loggerFactory.CreateLogger<JournaledTransportChannel>());
         var maxLength = options.Transport.MaxMessageLength;
+        var astm = options.Instrument.Profile == InstrumentProfile.Miura ? options.Miura.ConfigureAstm(options.Astm) : options.Astm;
         Host = options.Instrument.Profile switch
         {
-            InstrumentProfile.Miura => new MiuraHost(channel, loggerFactory.CreateLogger<MiuraHost>(), options.Astm, maxLength),
             InstrumentProfile.Metascan => new MetascanHost(channel, loggerFactory.CreateLogger<MetascanHost>(), options.Astm, maxLength),
             InstrumentProfile.AU480 => new BeckmanCoulterHost(channel, loggerFactory.CreateLogger<BeckmanCoulterHost>(), maxLength),
             InstrumentProfile.DefaultHl7 or InstrumentProfile.MedicalSystem => new MllpHost(channel, loggerFactory.CreateLogger<MllpHost>(), maxLength),
-            _ => new AstmHost(channel, loggerFactory.CreateLogger<AstmHost>(), options.Astm, maxLength)
+            _ => new AstmHost(channel, loggerFactory.CreateLogger<AstmHost>(), astm, maxLength)
         };
         var instrument = options.Instrument;
         Handler = instrument.Profile switch
         {
             InstrumentProfile.Saphir400 => new Saphir400MessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<Saphir400MessageHandler>(), instrument, data, maxLength),
-            InstrumentProfile.Miura => new MiuraMessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<MiuraMessageHandler>(), instrument, data, maxLength),
+            InstrumentProfile.Miura => new MiuraMessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<MiuraMessageHandler>(), instrument, data, maxLength, options.Miura),
             InstrumentProfile.AU480 => new AU480MessageHandler(Host, loggerFactory.CreateLogger<AU480MessageHandler>(), instrument, data),
             InstrumentProfile.Metascan => new MetascanMessageHandler((IAstmHost)Host, loggerFactory.CreateLogger<MetascanMessageHandler>(), instrument, data, maxLength),
             InstrumentProfile.DefaultHl7 => new Hl7MessageHandler(Host, loggerFactory.CreateLogger<Hl7MessageHandler>(), instrument, data),
@@ -70,6 +72,7 @@ public sealed class Connector : IAsyncDisposable
         // Drain accepted protocol records before detaching the logical handler. Otherwise a final
         // acknowledged frame still in the protocol mailbox could be lost during shutdown.
         try { if (_run != null) await _run.ConfigureAwait(false); }
+        catch (Exception) { /* RunAsync owns its outcome; cleanup must also complete after cancellation or failure. */ }
         finally
         {
             try { await Host.DisposeAsync().ConfigureAwait(false); }

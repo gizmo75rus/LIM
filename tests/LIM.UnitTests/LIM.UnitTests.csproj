@@ -24,10 +24,14 @@
       <ProjectReference Include="..\..\src\LIM.Infrastructure\LIM.Infrastructure.csproj" />
       <ProjectReference Include="..\..\src\LIM.SharedKernel\LIM.SharedKernel.csproj" />
       <ProjectReference Include="..\..\src\LIM.Connector\LIM.Connector.csproj" />
+      <ProjectReference Include="..\..\src\LIM.LisAdapter\LIM.LisAdapter.csproj" />
+      <ProjectReference Include="..\..\src\LIM.ConnectorHost\LIM.ConnectorHost.csproj" />
+      <ProjectReference Include="..\..\src\LIM.ConnectionManagerAdapter\LIM.ConnectionManagerAdapter.csproj" />
     </ItemGroup>
 
     <ItemGroup>
       <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
+
 
 </Project>

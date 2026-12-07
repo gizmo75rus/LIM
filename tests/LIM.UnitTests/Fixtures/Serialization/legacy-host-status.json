@@ -1,0 +1,14 @@
+{
+  "Priority": 0,
+  "SchemaVersion": 1,
+  "HostId": "legacy-host",
+  "SentAt": "2026-12-01T12:34:56+03:00",
+  "Instruments": [
+    {
+      "ConsumerInstrumentId": "c2637d04-7c6d-4b26-a290-4ef47bbd1001",
+      "State": 0,
+      "LastError": null,
+      "LastHeartbeat": "2026-12-01T12:34:56+03:00"
+    }
+  ]
+}

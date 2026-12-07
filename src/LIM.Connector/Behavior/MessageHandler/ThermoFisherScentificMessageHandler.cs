@@ -1,3 +1,5 @@
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Enums;
 using System.Globalization;
 using LIM.Connector.Abstraction;
 using LIM.Connector.Configuration;
@@ -32,10 +34,10 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
         if (record.Length > MaxRecordLength) throw new FormatException("ThermoFisherScentific record exceeds 247 characters.");
     }
 
-    protected override void ProcessMessage(AstmMessage message)
+    protected override async Task ProcessMessageAsync(AstmMessage message)
     {
         // Also keep query replies and application errors which contain no R record.
-        foreach (var raw in message.RawData) SaveRaw(raw, message.RemoteAddress);
+
         var rawMessage = string.Concat(message.RawData);
         var results = new List<ReceivedResult>();
         string? patient = null;
@@ -62,7 +64,7 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
                     results.Add(current);
                     break;
                 case 'C':
-                    var comment = new InstrumentComment(Field(fields, 3), Field(fields, 4), Field(fields, 5));
+                    var comment = new InstrumentCommentData(Field(fields, 3), Field(fields, 4), Field(fields, 5));
                     current?.Comments.Add(comment);
                     foreach (var text in comment.Text.Split(message.RepeatDelimiter))
                     {
@@ -81,7 +83,7 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
         if (errors.Count != 0) throw new FormatException(string.Join(" ", errors));
         foreach (var result in results)
         {
-            var details = new ResultDetails
+            var details = new InstrumentResultDetails
             {
                 Status = Field(result.Fields, 9),
                 DilutionFactor = Part(result.Test, 4),
@@ -96,18 +98,18 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
             if (result.IsQualityControl)
             {
                 var lot = Field(result.Order, 21).Split(message.ComponentDelimiter);
-                Data.SaveQualityControl(Instrument.Id, new QualityControlResult(Part(result.Sample, 0), Part(result.Sample, 0),
+                await SaveQualityControlAsync(new ReceivedQualityControlResult(Part(result.Sample, 0), Part(result.Sample, 0),
                     Part(lot, 0), Part(lot, 1), Part(lot, 2), Field(result.Fields, 4), Field(result.Fields, 5),
                     Field(result.Fields, 7), "", rawMessage)
                 {
-                    TestCode = Part(result.Test, 3),
+                    InstrumentTestCode = Part(result.Test, 3),
                     ObservationTime = Field(result.Fields, 13),
                     Details = details
                 });
             }
             else
             {
-                Data.SaveResult(Instrument.Id, new InstrumentResult(result.PatientId, Part(result.Sample, 0),
+                await SaveResultAsync(new ReceivedTestResult(result.PatientId, Part(result.Sample, 0),
                     Part(result.Test, 3), Field(result.Fields, 4), Field(result.Fields, 5), Field(result.Fields, 6),
                     Field(result.Fields, 7), "", Field(result.Fields, 13), rawMessage)
                 { Details = details });
@@ -143,17 +145,17 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
             var rack = Position(Part(components, 2));
             var position = Position(Part(components, 3));
             if (barcode != "ALL") Text(barcode, 20, "Sample ID");
-            var orders = Data.GetOrders(Instrument.Id, barcode == "ALL" ? null : barcode);
-            foreach (var order in orders.Where(order => barcode == "ALL" || order.Barcode == barcode))
+            var orders = await GetOrdersAsync(barcode == "ALL" ? null : barcode).ConfigureAwait(false);
+            foreach (var order in orders.Where(order => barcode == "ALL" || order.Order.Specimen.Barcode == barcode))
             {
-                var codes = order.Analyses.Select(analysis => analysis.Code)
+                var codes = order.Tests.Select(analysis => analysis.Code)
                     .Where(code => allTests || requestedTests.Contains(code)).Distinct().ToArray();
                 if (codes.Length == 0) continue;
-                var sampleId = Text(order.Barcode, 20, "Sample ID");
-                records.Add(PatientRecord(++patientNumber, order.Patient));
-                var sampleType = _options.SampleTypes.TryGetValue(order.Biomaterial, out var type)
+                var sampleId = Text(order.Order.Specimen.Barcode, 20, "Sample ID");
+                records.Add(PatientRecord(++patientNumber, order.Order.PatientContext));
+                var sampleType = _options.SampleTypes.TryGetValue(order.Order.Specimen.BiomaterialType, out var type)
                     ? type.ToString(CultureInfo.InvariantCulture)
-                    : order.Biomaterial == Biomaterial.Unknown ? "" : throw new NotSupportedException($"No sample type configured for {order.Biomaterial}.");
+                    : order.Order.Specimen.BiomaterialType == BiomaterialType.Unknown ? "" : throw new NotSupportedException($"No sample type configured for {order.Order.Specimen.BiomaterialType}.");
                 var action = initializedSamples.Add(sampleId) ? _options.OrderAction : 'A';
                 AddOrderRecords(records, sampleId, barcode == "ALL" ? "0" : rack, barcode == "ALL" ? "0" : position, sampleType, codes, action);
             }
@@ -176,19 +178,11 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
         return string.Join('|', fields);
     }
 
-    private static string PatientRecord(int number, Patient patient)
+    private static string PatientRecord(int number, LIM.SharedKernel.Contracts.IPatientContext patient)
     {
-        if (patient.ExternalId.Length == 0) return $"P|{number}";
-        var fields = Fields("P", 9);
-        fields[1] = number.ToString(CultureInfo.InvariantCulture);
-        fields[2] = Text(patient.ExternalId, 20, "Patient ID");
-        var name = string.Join(' ', new[] { patient.LastName, patient.FirstName }.Where(value => !string.IsNullOrEmpty(value)));
-        // N12027 explicitly truncates the single patient-name field to 24 characters.
-        if (name.Length != 0) Text(name, int.MaxValue, "Patient name");
-        fields[5] = name[..Math.Min(24, name.Length)];
-        fields[7] = patient.BirthDate?.ToString("yyyyMMdd", CultureInfo.InvariantCulture) ?? "";
-        fields[8] = patient.Gender switch { PatientGender.Male => "M", PatientGender.Female => "F", _ => "U" };
-        return string.Join('|', fields);
+        // N12027 requires Patient ID before demographics; the common contract contains no patient identifier.
+        // Keep the permitted minimal P record, without synthesizing identity or date of birth.
+        return $"P|{number}";
     }
 
     private void AddOrderRecords(List<string> records, string sample, string rack, string position, string sampleType, string[] codes, char action)
@@ -247,6 +241,6 @@ public sealed class ThermoFisherScentificMessageHandler : AstmMessageHandlerBase
 
     private sealed record ReceivedResult(string? PatientId, string[] Order, string[] Fields, string[] Sample, string[] Test, bool IsQualityControl)
     {
-        public List<InstrumentComment> Comments { get; } = new();
+        public List<InstrumentCommentData> Comments { get; } = new();
     }
 }

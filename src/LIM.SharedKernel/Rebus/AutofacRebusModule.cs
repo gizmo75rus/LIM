@@ -1,98 +1,77 @@
+using System.Reflection;
 using Autofac;
-using LIM.SharedKernel.Helpers;
 using Microsoft.Extensions.Configuration;
-using Rebus.Bus;
 using Rebus.Config;
 using Rebus.Handlers;
 using Rebus.Retry.Simple;
-using Rebus.Serialization.Custom;
-using Rebus.Serialization.Json;
-using Rebus.Topic;
 using Serilog;
 
 namespace LIM.SharedKernel.Rebus;
 
-public class AutofacRebusModule : Module
+/// <summary>Настройка Rebus в едином контейнере приложения.</summary>
+public sealed class AutofacRebusModule(string sectionPath, params Assembly[] handlerAssemblies) : Autofac.Module
+{
+    protected override void Load(ContainerBuilder builder)
     {
-        protected override void Load(ContainerBuilder builder)
+        builder.RegisterType<RebusDeliveryTracker>().SingleInstance();
+        builder.RegisterRebus((configure, context) =>
         {
-            builder.RegisterRebus((configure, context) =>
-            {
-                var configuration = context.Resolve<IConfiguration>();
-                var logger = Log.ForContext<AutofacRebusModule>();
-                var connectionSection = configuration.GetSection("RabbitMQConnection");
-                var rabbitConnection = $"amqp://{connectionSection["UserName"]}:{connectionSection["Password"]}@{connectionSection["HostName"]}:{connectionSection["Port"]}";
-                var exchangeName = connectionSection["ExchangeName"];
-                var exchangeTopicName = connectionSection["ExchangeTopicName"];
-
-                if (!string.IsNullOrEmpty(connectionSection["VirtualHost"]))
+            var section = context.Resolve<IConfiguration>().GetSection(sectionPath);
+            var endpoint = RebusEndpoint.From(section);
+            configure
+                .Logging(l => l.Serilog(Log.ForContext<AutofacRebusModule>()))
+                .Transport(t => context.Resolve<RebusDeliveryTracker>().Configure(t.UseRabbitMq(endpoint.ConnectionString, endpoint.Queue))
+                    .SetPublisherConfirms(true).PriorityQueue(10).Prefetch(1)
+                    .ClientConnectionName(endpoint.Queue)
+                    .ExchangeNames(endpoint.DirectExchange, endpoint.TopicExchange)
+                    .DefaultQueueOptions(q => { q.SetDurable(true); q.SetAutoDelete(false); }))
+                .Serialization(LimRebusSerialization.Configure)
+                .Events(e => e.BeforeMessageSent += (_, headers, message, _) =>
                 {
-                    rabbitConnection = rabbitConnection + "/" + connectionSection["VirtualHost"].Replace("/", "");
-                }
+                    if (message is RebusMessage { Priority: > 0 } prioritized)
+                        headers["x-max-priority"] = prioritized.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                })
+                .Options(o =>
+                {
+                    o.SetNumberOfWorkers(0); // Подписки создаёт сервис жизненного цикла до начала обработки.
+                    o.SetMaxParallelism(1);
+                    LimRebusSerialization.ConfigureTopics(o);
+                    o.SimpleRetryStrategy(errorQueueAddress: endpoint.Queue + ".error", maxDeliveryAttempts: 5);
+                });
+            return configure;
+        });
 
-                configure
-                    .Logging(x => x.Serilog(logger))
-                    .Transport(x =>
-                    {
-                        var builder = x.UseRabbitMq(rabbitConnection, connectionSection["Queue"]);
-                        builder.PriorityQueue(10);
-                        builder.Prefetch(1);
-                        builder.DefaultQueueOptions(options =>
-                        {
-                            options.SetDurable(true);
-                            options.SetAutoDelete(false);
-                        });
-                        builder.ClientConnectionName("CRMConnection");
-                        builder.ExchangeNames(directExchangeName: exchangeName, topicExchangeName: exchangeTopicName);
-                    })
-                    .Serialization(x =>
-                    {
-                        var types = AssemblyHelpers.GetImplementations(typeof(RebusMessage));
-                        x.UseNewtonsoftJson(JsonInteroperabilityMode.PureJson);
-                        x.UseCustomMessageTypeNames()
-                            .AddWithShortNames(types)
-                            .AllowFallbackToDefaultConvention();
-                    })
-                    .Events(x =>
-                    {
-                        x.BeforeMessageSent += BeforeSentPriority;
-                    })
-                    .Options(x =>
-                    {
-                        x.SetNumberOfWorkers(0);
-                        x.SetMaxParallelism(1);
-                        x.Register<ITopicNameConvention>(c => new CustomTopicNameConvention());
-                        x.SimpleRetryStrategy(maxDeliveryAttempts: 5, secondLevelRetriesEnabled: true);
-                    });
-
-                return configure;
-            });
-
-            var handlerType = AssemblyHelpers.GetImplementations(typeof(IHandleMessages))
-                .FirstOrDefault(x => x.Namespace != null && !x.Namespace.Contains("Rebus", StringComparison.OrdinalIgnoreCase));
-
-            builder.RegisterHandlersFromAssemblyOf(handlerType);
-        }
-
-        private void BeforeSentPriority(IBus bus, Dictionary<string, string> headers, object message, global::Rebus.Pipeline.OutgoingStepContext context)
-        {
-            var priorityKey = "x-max-priority";
-
-            if (message is RebusMessage rebusMessage)
-            {
-                if (rebusMessage.Priority == 0)
-                    return;
-
-                headers.Add(priorityKey, rebusMessage.Priority.ToString());
-            }
-
-            if (message is RebusMessage[] messages)
-            {
-                if (messages.Length == 0)
-                    return;
-
-                var priority = messages[0].Priority;
-                headers.Add(priorityKey, priority.ToString());
-            }
-        }
+        builder.RegisterAssemblyTypes(handlerAssemblies)
+            .Where(type => !type.IsAbstract)
+            .AsClosedTypesOf(typeof(IHandleMessages<>))
+            .InstancePerDependency();
     }
+}
+
+public sealed record RebusEndpoint(string ConnectionString, string Queue, string DirectExchange, string TopicExchange)
+{
+    public static RebusEndpoint From(IConfiguration section)
+    {
+        var queue = section["Queue"];
+        if (string.IsNullOrWhiteSpace(queue)) throw new InvalidOperationException("Не задана входящая очередь Rebus.");
+        var connection = section["ConnectionString"];
+        if (string.IsNullOrWhiteSpace(connection))
+        {
+            var host = section["HostName"];
+            var user = section["UserName"];
+            var password = section["Password"];
+            if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(user) || password is null)
+                throw new InvalidOperationException("Не заданы параметры подключения RabbitMQ.");
+            var port = section["Port"] ?? "5672";
+            if (!int.TryParse(port, out var number) || number is < 1 or > 65535)
+                throw new InvalidOperationException("Некорректный порт RabbitMQ.");
+            if (host.Contains(':') && !host.StartsWith('[')) host = "[" + host + "]";
+            var vhost = section["VirtualHost"];
+            if (string.IsNullOrEmpty(vhost)) vhost = "/";
+            connection = $"amqp://{Uri.EscapeDataString(user)}:{Uri.EscapeDataString(password)}@{host}:{number}/{Uri.EscapeDataString(vhost)}";
+        }
+        if (!Uri.TryCreate(connection, UriKind.Absolute, out var uri) || uri.Scheme is not ("amqp" or "amqps"))
+            throw new InvalidOperationException("Некорректный URI RabbitMQ.");
+        return new(connection, queue, section["ExchangeName"] ?? "lim.direct", section["ExchangeTopicName"] ?? "lim.topic");
+    }
+}

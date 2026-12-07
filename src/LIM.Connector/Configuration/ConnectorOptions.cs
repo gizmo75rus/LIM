@@ -1,16 +1,8 @@
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Enums;
 using System.Text;
 
 namespace LIM.Connector.Configuration;
-
-/// <summary>The connector's role in the TCP connection, independent of the instrument profile.</summary>
-public enum TransportMode
-{
-    /// <summary>The connector listens for incoming instrument connections.</summary>
-    Server,
-    /// <summary>The connector initiates an outgoing connection to the instrument.</summary>
-    Client
-}
-public enum InstrumentProfile { DefaultAstm, Saphir400, Miura, AU480, Metascan, DefaultHl7, MedicalSystem, ThermoFisherScentific }
 
 public sealed class TransportOptions
 {
@@ -63,6 +55,12 @@ public sealed class AstmOptions
     internal void Validate()
     {
         ArgumentNullException.ThrowIfNull(Compatibility);
+        if (!Enum.IsDefined(typeof(AstmRecordTermination), Compatibility.RecordTermination)
+            || !Enum.IsDefined(typeof(AstmKeepAliveMode), Compatibility.KeepAliveMode))
+            throw new ArgumentException("Unknown ASTM record termination or KeepAlive mode.");
+        if (Compatibility.RecordTermination == AstmRecordTermination.FrameEnd
+            && (!Compatibility.SingleFrameRecords || Compatibility.AllowMultipleRecordsPerMessage))
+            throw new ArgumentException("Frame-end records require a single record in a single frame.");
         if (Compatibility.ReceiveWithoutEnquiry && Compatibility.InitializeWithEnquiryAndEot)
             throw new ArgumentException("ASTM connection initialization modes are mutually exclusive.");
         if (MaxFrameSize is < 1 or > 63993 || MaxFrameAttempts is < 1 or > 6)
@@ -95,7 +93,10 @@ public sealed class AstmOptions
                 InitializeWithEnquiryAndEot = Compatibility.InitializeWithEnquiryAndEot,
                 InitializationDelay = Compatibility.InitializationDelay,
                 SendIdleAcknowledgment = Compatibility.SendIdleAcknowledgment,
-                AllowMultipleRecordsPerMessage = Compatibility.AllowMultipleRecordsPerMessage
+                AllowMultipleRecordsPerMessage = Compatibility.AllowMultipleRecordsPerMessage,
+                RecordTermination = Compatibility.RecordTermination,
+                SingleFrameRecords = Compatibility.SingleFrameRecords,
+                KeepAliveMode = Compatibility.KeepAliveMode
             }
         };
     }
@@ -109,11 +110,17 @@ public sealed class AstmCompatibilityOptions
     public TimeSpan InitializationDelay { get; set; } = TimeSpan.FromMilliseconds(250);
     public bool SendIdleAcknowledgment { get; set; }
     public bool AllowMultipleRecordsPerMessage { get; set; }
+    public AstmRecordTermination RecordTermination { get; set; } = AstmRecordTermination.CarriageReturn;
+    public bool SingleFrameRecords { get; set; }
+    public AstmKeepAliveMode KeepAliveMode { get; set; } = AstmKeepAliveMode.Disabled;
 }
+
+public enum AstmRecordTermination { CarriageReturn, FrameEnd }
+public enum AstmKeepAliveMode { Disabled, Ignore, Echo }
 
 public sealed class InstrumentOptions
 {
-    public int Id { get; set; }
+    public Guid ConsumerInstrumentId { get; set; }
     public string SystemName { get; set; } = "LIS";
     public string Name { get; set; } = "ANALYZER";
     public InstrumentProfile Profile { get; set; }
@@ -126,21 +133,31 @@ public sealed class ConnectorOptions
     public AstmOptions Astm { get; set; } = new();
     public InstrumentOptions Instrument { get; set; } = new();
     public ThermoFisherScentificOptions ThermoFisherScentific { get; set; } = new();
+    public MiuraOptions Miura { get; set; } = new();
 
-    internal void Validate()
+    public void Validate()
     {
         ArgumentNullException.ThrowIfNull(Transport);
         ArgumentNullException.ThrowIfNull(Astm);
         ArgumentNullException.ThrowIfNull(Instrument);
         Transport.Validate();
+        if (Instrument.ConsumerInstrumentId == Guid.Empty)
+            throw new ArgumentException("ConsumerInstrumentId must identify an installed instrument.", nameof(Instrument.ConsumerInstrumentId));
         if (!Enum.IsDefined(typeof(InstrumentProfile), Instrument.Profile)) throw new ArgumentOutOfRangeException(nameof(Instrument.Profile));
         Astm.Validate();
+        if (Instrument.Profile == InstrumentProfile.Miura)
+        {
+            ArgumentNullException.ThrowIfNull(Miura);
+            Miura.Validate();
+        }
         if (Instrument.Profile == InstrumentProfile.ThermoFisherScentific)
         {
             ArgumentNullException.ThrowIfNull(ThermoFisherScentific);
             ThermoFisherScentific.Validate();
             if (Astm.Compatibility.ReceiveWithoutEnquiry || Astm.Compatibility.InitializeWithEnquiryAndEot
-                || Astm.Compatibility.SendIdleAcknowledgment || Astm.Compatibility.AllowMultipleRecordsPerMessage)
+                || Astm.Compatibility.SendIdleAcknowledgment || Astm.Compatibility.AllowMultipleRecordsPerMessage
+                || Astm.Compatibility.RecordTermination != AstmRecordTermination.CarriageReturn
+                || Astm.Compatibility.KeepAliveMode != AstmKeepAliveMode.Disabled)
                 throw new ArgumentException("ThermoFisherScentific uses the standard ASTM session without vendor handshake deviations.");
         }
         if (Instrument.ExportInterval <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(Instrument.ExportInterval));

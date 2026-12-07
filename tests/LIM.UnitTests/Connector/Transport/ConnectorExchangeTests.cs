@@ -22,13 +22,13 @@ public sealed class ConnectorExchangeTests
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try
         {
-            var saved = new List<InstrumentResult>();
+            var saved = new List<IReceivedTestResult>();
             var data = new Mock<IInstrumentDataService>();
-            data.Setup(d => d.SaveResult(42, It.IsAny<InstrumentResult>())).Callback<int, InstrumentResult>((_, result) => saved.Add(result));
+            data.Setup(d => d.AcceptResultAsync(It.Is<IReceivedTestResult>(item => item.ConsumerInstrumentId == ConsumerInstrumentIds.Primary), It.IsAny<CancellationToken>())).Callback<IReceivedTestResult, CancellationToken>((result, _) => saved.Add(result)).ReturnsAsync(AcceptanceStatus.Accepted);
             var options = new ConnectorOptions
             {
                 Transport = new TransportOptions { Mode = TransportMode.Client, Port = ((IPEndPoint)listener.LocalEndpoint).Port },
-                Instrument = new InstrumentOptions { Id = 42, Profile = InstrumentProfile.MedicalSystem }
+                Instrument = new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary, Profile = InstrumentProfile.MedicalSystem }
             };
             await using var connector = new ConnectorRuntime(options, data.Object, NullLoggerFactory.Instance);
             var run = connector.RunAsync(stop.Token);
@@ -49,7 +49,7 @@ public sealed class ConnectorExchangeTests
 
             Assert.StartsWith("\x0bMSH|", ack.ToString());
             Assert.Contains("MSA|AA|MSG-1|", ack.ToString());
-            Assert.Equal("5.6", Assert.Single(saved).Value);
+            Assert.Equal("5.6", Assert.Single(saved).Value!.RawValue);
             stop.Cancel();
             await run.WaitAsync(TimeSpan.FromSeconds(3));
         }

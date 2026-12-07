@@ -109,7 +109,9 @@ internal sealed class AstmSession : IAsyncDisposable
         var payloads = records.Select(record =>
         {
             ArgumentNullException.ThrowIfNull(record);
-            var text = record.EndsWith(CR) ? record : record + CR;
+            var text = _options.Compatibility.RecordTermination == AstmRecordTermination.FrameEnd
+                ? record.EndsWith(CR) ? record[..^1] : record
+                : record.EndsWith(CR) ? record : record + CR;
             var bytes = _encoding.GetBytes(text);
             ValidateRecord(bytes);
             return bytes;
@@ -195,6 +197,15 @@ internal sealed class AstmSession : IAsyncDisposable
 
     private async ValueTask ReceiveByteAsync(byte value)
     {
+        // KeepAlive is out-of-band only between frames. It neither acknowledges a frame nor
+        // extends a protocol deadline. Inside a frame SYN remains a restricted payload byte.
+        if (value == SYN && !_readingFrame && _options.Compatibility.KeepAliveMode != AstmKeepAliveMode.Disabled)
+        {
+            if (_options.Compatibility.KeepAliveMode == AstmKeepAliveMode.Echo
+                && _state is not (AstmSessionState.Disconnected or AstmSessionState.Disposed))
+                await WriteControlAsync(SYN).ConfigureAwait(false);
+            return;
+        }
         switch (_state)
         {
             case AstmSessionState.Neutral:
@@ -276,6 +287,8 @@ internal sealed class AstmSession : IAsyncDisposable
         var raw = _frame.ToArray(); _frame.Clear(); _readingFrame = false;
         if (!AstmFrameCodec.TryDecode(raw, _options.MaxFrameSize, _options.ValidateChecksum, out var frame, out _))
         { await ReplyToFrameAsync(NAK).ConfigureAwait(false); return; }
+        if (_options.Compatibility.SingleFrameRecords && !frame!.IsFinal)
+        { await ReplyToFrameAsync(NAK).ConfigureAwait(false); return; }
         if (frame!.Number == _lastReceiveNumber)
         {
             await ReplyToFrameAsync(_lastReceiveFrame!.AsSpan().SequenceEqual(frame.Raw) ? ACK : NAK).ConfigureAwait(false);
@@ -288,7 +301,14 @@ internal sealed class AstmSession : IAsyncDisposable
         string? recordText = null;
         if (assembled != null)
         {
-            try { ValidateRecord(assembled); recordText = _encoding.GetString(assembled); }
+            try
+            {
+                ValidateRecord(assembled);
+                recordText = _encoding.GetString(assembled);
+                // The logical handler sees the same CR-delimited records in every profile.
+                // RawData and checksum always retain the original wire bytes.
+                if (_options.Compatibility.RecordTermination == AstmRecordTermination.FrameEnd) recordText += CR;
+            }
             catch (Exception ex) when (ex is FormatException or DecoderFallbackException)
             { await ReplyToFrameAsync(NAK).ConfigureAwait(false); return; }
         }
@@ -307,8 +327,14 @@ internal sealed class AstmSession : IAsyncDisposable
 
     private void ValidateRecord(byte[] payload)
     {
-        if (payload.Length < 2 || payload.Length > _maxRecordLength || payload[^1] != CR
-            || (!_options.Compatibility.AllowMultipleRecordsPerMessage && payload.Count(value => value == CR) != 1))
+        if (payload.Length < 2 || payload.Length > _maxRecordLength
+            || (_options.Compatibility.SingleFrameRecords && payload.Length > _options.MaxFrameSize))
+            throw new FormatException("ASTM record exceeds its configured length or single-frame limit.");
+        if (_options.Compatibility.RecordTermination == AstmRecordTermination.FrameEnd)
+        {
+            if (payload.Contains((byte)CR)) throw new FormatException("Frame-end records must not contain CR.");
+        }
+        else if (payload[^1] != CR || (!_options.Compatibility.AllowMultipleRecordsPerMessage && payload.Count(value => value == CR) != 1))
             throw new FormatException("One LIS02 record ending in CR is required per LIS01 message.");
         foreach (var value in payload) if (AstmFrameCodec.IsRestricted(value)) throw new FormatException("Restricted LIS01 character in record.");
     }

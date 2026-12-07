@@ -1,5 +1,5 @@
+using System.Reflection;
 using Autofac;
-using LIM.SharedKernel.Helpers;
 using Rebus.Bus;
 using Rebus.Handlers;
 
@@ -7,21 +7,16 @@ namespace LIM.SharedKernel.Rebus;
 
 public static class AutofacExtension
 {
-    public static async Task UseRebus(this ILifetimeScope lifetimeScope)
+    public static async Task UseRebus(this ILifetimeScope lifetimeScope, params Assembly[] handlerAssemblies)
     {
         var bus = lifetimeScope.Resolve<IBus>();
-        var messageTypes = AssemblyHelpers.GetImplementations(typeof(IHandleMessages))
-            .SelectMany(x => x.GetInterfaces())
-            .Where(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IHandleMessages<>))
-            .SelectMany(x => x.GetGenericArguments())
-            .Where(x => typeof(RebusMessage).IsAssignableFrom(x))
-            .ToList();
-
-        foreach (var messageType in messageTypes)
-        {
-            await bus.Subscribe(messageType);
-        }
-
+        var messageTypes = handlerAssemblies.SelectMany(a => a.GetTypes())
+            .Where(t => t.IsClass && !t.IsAbstract)
+            .SelectMany(t => t.GetInterfaces())
+            .Where(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(IHandleMessages<>))
+            .Select(t => t.GenericTypeArguments[0])
+            .Distinct();
+        foreach (var type in messageTypes) await LimRebusSerialization.SubscribeAsync(bus, type);
         bus.Advanced.Workers.SetNumberOfWorkers(1);
     }
 }
