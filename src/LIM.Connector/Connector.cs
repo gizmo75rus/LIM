@@ -29,6 +29,8 @@ public sealed class Connector : IAsyncDisposable
         ITransportChannel channel = transport.Mode == TransportMode.Server
             ? new TcpChannelServer(transport, loggerFactory.CreateLogger<TcpChannelServer>())
             : new TcpChannelClient(transport, loggerFactory.CreateLogger<TcpChannelClient>());
+        channel = new JournaledTransportChannel(channel, data, options.Instrument.ConsumerInstrumentId, options.Instrument.Profile,
+            loggerFactory.CreateLogger<JournaledTransportChannel>());
         var maxLength = options.Transport.MaxMessageLength;
         var astm = options.Instrument.Profile == InstrumentProfile.Miura ? options.Miura.ConfigureAstm(options.Astm) : options.Astm;
         Host = options.Instrument.Profile switch
@@ -70,6 +72,7 @@ public sealed class Connector : IAsyncDisposable
         // Drain accepted protocol records before detaching the logical handler. Otherwise a final
         // acknowledged frame still in the protocol mailbox could be lost during shutdown.
         try { if (_run != null) await _run.ConfigureAwait(false); }
+        catch (Exception) { /* RunAsync owns its outcome; cleanup must also complete after cancellation or failure. */ }
         finally
         {
             try { await Host.DisposeAsync().ConfigureAwait(false); }

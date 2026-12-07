@@ -8,4 +8,5 @@ public interface IInstrumentTestMapping
 
     /// <summary>Код теста, настроенный на анализаторе.</summary>
     string InstrumentTestCode { get; }
+    string? InstrumentAssayNumber { get; }
 }

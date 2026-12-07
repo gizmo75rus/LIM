@@ -11,6 +11,8 @@ public interface ITransportChannel : IAsyncDisposable
     Encoding Encoding { get; }
     /// <summary>Positive monotonically increasing physical connection identity, or zero while disconnected.</summary>
     long ConnectionId { get; }
+    Guid SessionId => Guid.Empty;
+    Guid GetSessionId(long connectionId) => connectionId == ConnectionId ? SessionId : Guid.Empty;
     event EventHandler<TransportDataEventArgs>? DataReceived;
     event EventHandler<TransportDataEventArgs>? DataSent;
 

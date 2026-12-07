@@ -10,6 +10,7 @@ public sealed class AdapterApiOptions
     public string SourceId { get; set; } = "";
     public string ApiKey { get; set; } = "";
     public Guid[] AllowedInstrumentIds { get; set; } = Array.Empty<Guid>();
+    public List<LIM.SharedKernel.Messages.InstrumentTestMappingData> TestMappings { get; set; } = new();
 }
 
 public sealed class ApiKeyMiddleware(RequestDelegate next)

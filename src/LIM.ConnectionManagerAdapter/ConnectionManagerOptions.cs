@@ -5,8 +5,10 @@ namespace LIM.ConnectionManagerAdapter;
 /// </summary>
 public class ConnectionManagerOptions
 {
-    public AdapterRabbitMQConnection RabbitMQ { get; set; } = new();
+    public AdapterRabbitMQConnection RabbitMQConnection { get; set; } = new();
     public string ApiKey { get; set; } = "";
+    public string ConnectorHostQueue { get; set; } = "lim.connector-host";
+    public string TargetHostId { get; set; } = "*";
 }
 
 /// <summary>
@@ -14,6 +16,7 @@ public class ConnectionManagerOptions
 /// </summary>
 public class AdapterRabbitMQConnection
 {
+    public string Queue { get; set; } = "lim.connection-manager-adapter";
     public string HostName { get; set; } = "localhost";
     public int Port { get; set; } = 5672;
     public string UserName { get; set; } = "lim";

@@ -2,6 +2,8 @@ namespace LIM.Connector.Models;
 public sealed class AstmMessage
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string? ExternalMessageId { get; set; }
+    public LIM.SharedKernel.Messages.InstrumentMessageContext? Context { get; set; }
     public char FieldDelimiter { get; set; } = '|';
     public char RepeatDelimiter { get; set; } = '\\';
     public char ComponentDelimiter { get; set; } = '^';

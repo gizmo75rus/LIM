@@ -1,16 +1,8 @@
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Enums;
 using System.Text;
 
 namespace LIM.Connector.Configuration;
-
-/// <summary>The connector's role in the TCP connection, independent of the instrument profile.</summary>
-public enum TransportMode
-{
-    /// <summary>The connector listens for incoming instrument connections.</summary>
-    Server,
-    /// <summary>The connector initiates an outgoing connection to the instrument.</summary>
-    Client
-}
-public enum InstrumentProfile { DefaultAstm, Saphir400, Miura, AU480, Metascan, DefaultHl7, MedicalSystem, ThermoFisherScentific }
 
 public sealed class TransportOptions
 {
@@ -143,7 +135,7 @@ public sealed class ConnectorOptions
     public ThermoFisherScentificOptions ThermoFisherScentific { get; set; } = new();
     public MiuraOptions Miura { get; set; } = new();
 
-    internal void Validate()
+    public void Validate()
     {
         ArgumentNullException.ThrowIfNull(Transport);
         ArgumentNullException.ThrowIfNull(Astm);

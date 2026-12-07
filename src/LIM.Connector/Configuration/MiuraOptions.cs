@@ -1,3 +1,5 @@
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Enums;
 using LIM.Connector.Models;
 
 namespace LIM.Connector.Configuration;
@@ -6,25 +8,25 @@ namespace LIM.Connector.Configuration;
 public sealed class MiuraOptions
 {
     public bool EchoKeepAlive { get; set; } = true;
-    public Dictionary<Biomaterial, char> SampleTypes { get; set; } = new()
+    public Dictionary<BiomaterialType, char> SampleTypes { get; set; } = new()
     {
-        [Biomaterial.Serum] = 'S',
-        [Biomaterial.Urine] = 'U',
-        [Biomaterial.Unknown] = 'S'
+        [BiomaterialType.Serum] = 'S',
+        [BiomaterialType.Urine] = 'U',
+        [BiomaterialType.Unknown] = 'S'
     };
-    public Dictionary<PatientGender, char> PatientTypes { get; set; } = new()
+    public Dictionary<Sex, char> PatientTypes { get; set; } = new()
     {
-        [PatientGender.Male] = 'M',
-        [PatientGender.Female] = 'F',
-        [PatientGender.Unknown] = 'U'
+        [Sex.Male] = 'M',
+        [Sex.Female] = 'F',
+        [Sex.Unknown] = 'U'
     };
 
     internal void Validate()
     {
         ArgumentNullException.ThrowIfNull(SampleTypes);
         ArgumentNullException.ThrowIfNull(PatientTypes);
-        if (SampleTypes.Any(pair => !Enum.IsDefined(typeof(Biomaterial), pair.Key) || !IsTypeCode(pair.Value))
-            || PatientTypes.Any(pair => !Enum.IsDefined(typeof(PatientGender), pair.Key) || !IsTypeCode(pair.Value)))
+        if (SampleTypes.Any(pair => !Enum.IsDefined(typeof(BiomaterialType), pair.Key) || !IsTypeCode(pair.Value))
+            || PatientTypes.Any(pair => !Enum.IsDefined(typeof(Sex), pair.Key) || !IsTypeCode(pair.Value)))
             throw new ArgumentException("Miura type mappings require known model values and one printable ASCII character without delimiters.");
     }
 

@@ -1,4 +1,3 @@
-using LIM.SharedKernel.Contracts;
 using LIM.SharedKernel.Rebus;
 
 namespace LIM.SharedKernel.Messages;
@@ -18,7 +17,7 @@ public sealed class ApplyConnectorConfiguration : RebusMessage
     public required string TargetHostId { get; set; }
 
     /// <summary>Полная конфигурация коннектора.</summary>
-    public required IConnectorConfiguration Configuration { get; set; }
+    public required ConnectorConfigurationData Configuration { get; set; }
 
     /// <summary>Ключ идемпотентности для защиты от дублирования команды.</summary>
     public required string IdempotencyKey { get; set; }

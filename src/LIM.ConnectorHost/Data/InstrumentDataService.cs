@@ -1,222 +1,68 @@
 using System.Text.Json;
 using LIM.Connector.Abstraction;
-using LIM.Connector.Models;
-using Microsoft.Extensions.Logging;
-using StackExchange.Redis;
+using LIM.ConnectorHost.Persistence;
+using LIM.SharedKernel.Contracts;
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Serialization;
 
 namespace LIM.ConnectorHost.Data;
 
-/// <summary>
-/// Реализация IInstrumentDataService на основе Redis.
-/// Обеспечивает хранение заказов, результатов и сообщений для коннекторов.
-/// </summary>
-public class InstrumentDataService : IInstrumentDataService
+public sealed class InstrumentDataService(InstrumentJournal journal, AssignmentStore assignments) : IInstrumentDataService
 {
-    private readonly IConnectionMultiplexer _redis;
-    private readonly ILogger<InstrumentDataService> _logger;
+    public async Task<IOrderQueryResult> GetOrdersAsync(Guid consumerInstrumentId, string? barcode = null, CancellationToken cancellationToken = default) =>
+        await assignments.ReadAsync(consumerInstrumentId, barcode, cancellationToken);
 
-    public InstrumentDataService(
-        IConnectionMultiplexer redis,
-        ILogger<InstrumentDataService> logger)
+    public Task<AcceptanceStatus> AcceptOrderAsync(IReceivedOrder order, CancellationToken cancellationToken = default) =>
+        AcceptAsync(nameof(ReceivedOrder), order.Id, order, order.RawMessage, cancellationToken);
+    public Task<AcceptanceStatus> SaveRecordAsync(IProtocolRecord record, CancellationToken cancellationToken = default) =>
+        AcceptAsync(nameof(ProtocolRecordData), record.Id, record, null, cancellationToken);
+    public Task<AcceptanceStatus> SaveMessageAsync(IReceivedInstrumentMessage message, CancellationToken cancellationToken = default) =>
+        AcceptAsync(nameof(ReceivedInstrumentMessage), message.Id, message, message.RawMessage, cancellationToken);
+    public Task<AcceptanceStatus> AcceptResultAsync(IReceivedTestResult result, CancellationToken cancellationToken = default) =>
+        AcceptAsync(nameof(ReceivedTestResult), result.Id, result, result.RawMessage, cancellationToken);
+    public Task<AcceptanceStatus> AcceptQualityControlAsync(IReceivedQualityControlResult result, CancellationToken cancellationToken = default) =>
+        AcceptAsync(nameof(ReceivedQualityControlResult), result.Id, result, result.RawMessage, cancellationToken);
+    public Task<AcceptanceStatus> CaptureRawAsync(IRawInstrumentData data, CancellationToken cancellationToken = default) =>
+        AcceptAsync(nameof(RawInstrumentData), data.Id, data, null, cancellationToken);
+
+    private async Task<AcceptanceStatus> AcceptAsync(string kind, Guid id, object value, string? raw, CancellationToken ct)
     {
-        _redis = redis;
-        _logger = logger;
-    }
-
-    private IDatabase Database => _redis.GetDatabase();
-
-    public IReadOnlyList<LIM.Connector.Models.Order> GetOrders(Guid consumerInstrumentId, string? barcode = null)
-    {
-        try
+        var semantic = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(value, value.GetType(), LimJson.Options))!;
+        if (semantic is System.Text.Json.Nodes.JsonObject obj)
         {
-            var db = Database;
-            var key = $"orders:{consumerInstrumentId}";
-
-            if (barcode != null)
+            obj.Remove("receivedAt");
+            if (obj["context"] is System.Text.Json.Nodes.JsonObject context)
             {
-                //TODO fix it
-                // var raw = db.HashGetString(key, barcode);
-                // if (raw == null) return [];
-                // return [DeserializeOrder(raw)];
+                context.Remove("receivedAt"); context.Remove("remoteAddress");
+                context.Remove("sessionId"); context.Remove("acquisitionId");
             }
-
-            var entries = db.HashGetAll(key);
-            if (entries.Length == 0) return [];
-
-            return entries.Select(e => DeserializeOrder(e.Value)).ToList().AsReadOnly();
+            if (value is IReceivedInstrumentMessage { LogicalMessage: not null }) obj.Remove("rawMessage");
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error getting orders for {InstrumentId}", consumerInstrumentId);
-            throw;
-        }
+        var added = await journal.AppendAsync(kind, id, value, InstrumentIdentity.Hash(semantic.ToJsonString()), ct);
+        return added ? AcceptanceStatus.Accepted : AcceptanceStatus.AlreadyAccepted;
     }
 
-    public bool LinkOrder(LIM.Connector.Models.Order order)
+    public async Task<IReadOnlyList<IExportResult>> GetExportResultsAsync(Guid consumerInstrumentId, CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var key = $"orders:{order.ConsumerInstrumentId}";
-            var linkKey = $"linked:{order.ConsumerInstrumentId}:{order.Barcode}";
-            return Database.StringSet(linkKey, "1", TimeSpan.FromHours(24), When.NotExists);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error linking order {Barcode}", order.Barcode);
-            throw;
-        }
+        var completed = await journal.ReadAsync(nameof(ExportDeliveryCompleted), ct: cancellationToken);
+        var ids = completed.Select(entry => entry.Data.Deserialize<ExportDeliveryCompleted>(LimJson.Options)!)
+            .Where(entry => entry.ConsumerInstrumentId == consumerInstrumentId).SelectMany(entry => entry.ResultIds).ToHashSet();
+        return (await journal.ReadAsync(nameof(ExportResultData), ct: cancellationToken))
+            .Select(entry => entry.Data.Deserialize<ExportResultData>(LimJson.Options)!)
+            .Where(result => result.ConsumerInstrumentId == consumerInstrumentId && !ids.Contains(result.Id)).ToArray();
     }
 
-    public void SaveCheckpoint(Guid consumerInstrumentId, MessageCheckpoint checkpoint)
+    public async Task CompleteExportAsync(Guid consumerInstrumentId, IReadOnlyCollection<Guid> resultIds, CancellationToken cancellationToken = default)
     {
-        try
+        var ids = resultIds.Distinct().Order().ToArray();
+        var stored = (await journal.ReadAsync(nameof(ExportResultData), ct: cancellationToken))
+            .Select(entry => entry.Data.Deserialize<ExportResultData>(LimJson.Options)!)
+            .Where(result => result.ConsumerInstrumentId == consumerInstrumentId).Select(result => result.Id).ToHashSet();
+        if (ids.Any(id => !stored.Contains(id))) throw new InvalidOperationException("Unknown export result.");
+        var key = InstrumentIdentity.Create(consumerInstrumentId.ToString(), string.Join(',', ids));
+        await journal.AppendAsync(nameof(ExportDeliveryCompleted), key, new ExportDeliveryCompleted
         {
-            var key = $"checkpoints:{consumerInstrumentId}";
-            var db = Database;
-            db.HashSet(key, "lastMessageId", checkpoint.MessageId.ToString());
-            db.HashSet(key, "lastRecordNumber", checkpoint.RecordNumber.ToString());
-            db.HashSet(key, "timestamp", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString());
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error saving checkpoint for {InstrumentId}", consumerInstrumentId);
-            throw;
-        }
-    }
-
-    public IReadOnlyList<TaskResult> GetResultsForExport(Guid consumerInstrumentId)
-    {
-        try
-        {
-            var key = $"results:{consumerInstrumentId}";
-            var db = Database;
-            var values = db.ListRange(key);
-
-            if (values.Length == 0) return [];
-
-            return values.Select(v => DeserializeResult(v)).ToList().AsReadOnly();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error getting results for {InstrumentId}", consumerInstrumentId);
-            throw;
-        }
-    }
-
-    public void MarkExported(Guid consumerInstrumentId, IReadOnlyCollection<int> resultIds)
-    {
-        try
-        {
-            var key = $"results:{consumerInstrumentId}";
-            var db = Database;
-
-            foreach (var id in resultIds)
-            {
-                //TODO fix it
-                // var index = db.ListFind(key, SerializeResultId(id));
-                // if (index != null)
-                // {
-                //     db.ListRemove(key, index.Value, 1);
-                // }
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error marking results as exported for {InstrumentId}", consumerInstrumentId);
-            throw;
-        }
-    }
-
-    public void SaveMessage(Guid consumerInstrumentId, string remoteAddress, string rawMessage)
-    {
-        try
-        {
-            var key = $"inbox:{consumerInstrumentId}";
-            Database.ListRightPush(key, JsonSerializer.Serialize(new
-            {
-                remoteAddress,
-                rawMessage,
-                timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
-            }));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error saving message for {InstrumentId}", consumerInstrumentId);
-            throw;
-        }
-    }
-
-    public void SaveResult(Guid consumerInstrumentId, InstrumentResult result)
-    {
-        try
-        {
-            var key = $"results:{consumerInstrumentId}";
-            var entry = new
-            {
-                result.Barcode,
-                result.TestCode,
-                result.Value,
-                result.ValueType,
-                result.Units,
-                result.ReferenceRange,
-                result.AbnormalFlag,
-                result.ObservationTime,
-                result.RawMessage
-            };
-            Database.ListRightPush(key, JsonSerializer.Serialize(entry));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error saving result for {InstrumentId}", consumerInstrumentId);
-            throw;
-        }
-    }
-
-    public void SaveQualityControl(Guid consumerInstrumentId, QualityControlResult result)
-    {
-        try
-        {
-            var key = $"qc:{consumerInstrumentId}";
-            var entry = new
-            {
-                result.ObservationTime,
-                result.Barcode,
-                result.LotNumber,
-                result.TestCode,
-                result.Value,
-                result.Mean,
-                result.StandardDeviation,
-                result.Units,
-                result.Flag,
-                result.Rule,
-                result.Details,
-                result.RawMessage
-            };
-            Database.ListRightPush(key, JsonSerializer.Serialize(entry));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error saving QC result for {InstrumentId}", consumerInstrumentId);
-            throw;
-        }
-    }
-
-    private LIM.Connector.Models.Order DeserializeOrder(RedisValue value)
-    {
-        if (value.IsNullOrEmpty) throw new InvalidOperationException("Redis value is null or empty");
-        return JsonSerializer.Deserialize<LIM.Connector.Models.Order>(value.ToString())!
-            ?? throw new InvalidOperationException($"Failed to deserialize order from Redis value: {value}");
-    }
-
-    private TaskResult DeserializeResult(RedisValue value)
-    {
-        if (value.IsNullOrEmpty) throw new InvalidOperationException("Redis value is null or empty");
-        return JsonSerializer.Deserialize<TaskResult>(value.ToString())!
-            ?? throw new InvalidOperationException($"Failed to deserialize result from Redis value: {value}");
-    }
-
-    private static string SerializeResultId(int id)
-    {
-        return id.ToString();
+            Id = key, ConsumerInstrumentId = consumerInstrumentId, ResultIds = ids, CompletedAt = DateTimeOffset.UtcNow
+        }, InstrumentIdentity.Hash(consumerInstrumentId + string.Join(',', ids)), cancellationToken);
     }
 }

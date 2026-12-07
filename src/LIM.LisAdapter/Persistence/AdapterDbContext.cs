@@ -12,11 +12,14 @@ public sealed class AdapterDbContext(DbContextOptions<AdapterDbContext> options)
     public DbSet<ReceivedQualityControlEntity> QualityControls => Set<ReceivedQualityControlEntity>();
     public DbSet<RawInstrumentDataEntity> RawData => Set<RawInstrumentDataEntity>();
     public DbSet<IncomingTransportMessage> IncomingMessages => Set<IncomingTransportMessage>();
+    public DbSet<ReceivedInstrumentEvent> InstrumentEvents => Set<ReceivedInstrumentEvent>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema("lis_adapter");
+        model.Entity<ReceivedInstrumentEvent>().ToTable("instrument_events").HasKey(e => new { e.Kind, e.Id });
         model.Entity<StoredOrder>().ToTable("orders").HasKey(x => x.Id);
+        model.Entity<StoredOrder>().HasIndex(x => new { x.SourceId, x.ConsumerInstrumentId });
         model.Entity<OrderRevision>().ToTable("order_revisions").HasKey(x => new { x.OrderId, x.Version });
         model.Entity<OutboxMessage>().ToTable("outbox").HasKey(x => x.Id);
         model.Entity<OutboxMessage>().Property(x => x.Sequence).ValueGeneratedOnAdd();

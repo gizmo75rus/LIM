@@ -1,0 +1,17 @@
+{
+  "Priority": 0,
+  "SchemaVersion": 1,
+  "TargetHostId": "legacy-host",
+  "Configuration": {
+    "ConsumerInstrumentId": "c2637d04-7c6d-4b26-a290-4ef47bbd1001",
+    "Profile": 2,
+    "SystemName": "LIS",
+    "AnalyzerName": "MIURA",
+    "TransportMode": 1,
+    "HostAddress": "192.168.1.20",
+    "Port": 5000,
+    "ExportInterval": "00:01:30"
+  },
+  "IdempotencyKey": "legacy-request",
+  "SentAt": "2026-12-01T12:34:56+03:00"
+}

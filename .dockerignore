@@ -1,6 +1,9 @@
 ﻿**/.dockerignore
 **/.env
 **/.env.*
+**/data/journal
+**/connector-host.json
+**/logs
 **/.git
 **/.gitignore
 **/.project

@@ -1,4 +1,3 @@
-using LIM.SharedKernel.Contracts;
 using LIM.SharedKernel.Rebus;
 
 namespace LIM.SharedKernel.Messages;
@@ -17,5 +16,5 @@ public sealed class HostStatusReport : RebusMessage
     public DateTimeOffset SentAt { get; set; }
 
     /// <summary>Состояния всех назначенных приборов.</summary>
-    public required IReadOnlyList<InstrumentStatus> Instruments { get; set; }
+    public required IReadOnlyList<InstrumentStatusData> Instruments { get; set; }
 }

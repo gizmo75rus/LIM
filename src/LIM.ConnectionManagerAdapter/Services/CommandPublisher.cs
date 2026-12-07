@@ -3,6 +3,9 @@ using LIM.SharedKernel.Enums;
 using LIM.ConnectionManagerAdapter.Models;
 using Microsoft.Extensions.Logging;
 using Rebus.Bus;
+using Microsoft.Extensions.Options;
+using LIM.SharedKernel.Rebus;
+using LIM.SharedKernel.Serialization;
 
 namespace LIM.ConnectionManagerAdapter.Services;
 
@@ -13,11 +16,15 @@ public class CommandPublisher
 {
     private readonly IBus _bus;
     private readonly ILogger<CommandPublisher> _logger;
+    private readonly ConnectionManagerOptions _options;
+    private readonly RebusDeliveryTracker _delivery;
 
-    public CommandPublisher(IBus bus, ILogger<CommandPublisher> logger)
+    public CommandPublisher(IBus bus, ILogger<CommandPublisher> logger, IOptions<ConnectionManagerOptions> options, RebusDeliveryTracker delivery)
     {
         _bus = bus;
         _logger = logger;
+        _options = options.Value;
+        _delivery = delivery;
     }
 
     /// <summary>
@@ -60,7 +67,7 @@ public class CommandPublisher
 
         var command = new ApplyConnectorConfiguration
         {
-            TargetHostId = "*",
+            TargetHostId = _options.TargetHostId,
             Configuration = new ConnectorConfigurationData
             {
                 ConsumerInstrumentId = instrument.ConsumerInstrumentId,
@@ -76,7 +83,7 @@ public class CommandPublisher
             SentAt = DateTimeOffset.UtcNow
         };
 
-        await _bus.Send(command);
+        await _delivery.SendAsync(_bus, _options.ConnectorHostQueue, command, InstrumentIdentity.Create(_options.TargetHostId, idempotencyKey));
         _logger.LogInformation("Published ApplyConnectorConfiguration for {InstrumentId}, key={Key}",
             instrument.ConsumerInstrumentId, idempotencyKey);
     }
@@ -91,13 +98,13 @@ public class CommandPublisher
     {
         var command = new RemoveInstrument
         {
-            TargetHostId = "*",
+            TargetHostId = _options.TargetHostId,
             ConsumerInstrumentId = consumerInstrumentId,
             IdempotencyKey = idempotencyKey,
             SentAt = DateTimeOffset.UtcNow
         };
 
-        await _bus.Send(command);
+        await _delivery.SendAsync(_bus, _options.ConnectorHostQueue, command, InstrumentIdentity.Create(_options.TargetHostId, idempotencyKey));
         _logger.LogInformation("Published RemoveInstrument for {InstrumentId}, key={Key}",
             consumerInstrumentId, idempotencyKey);
     }
@@ -112,13 +119,13 @@ public class CommandPublisher
     {
         var command = new RestartInstrument
         {
-            TargetHostId = "*",
+            TargetHostId = _options.TargetHostId,
             ConsumerInstrumentId = consumerInstrumentId,
             IdempotencyKey = idempotencyKey,
             SentAt = DateTimeOffset.UtcNow
         };
 
-        await _bus.Send(command);
+        await _delivery.SendAsync(_bus, _options.ConnectorHostQueue, command, InstrumentIdentity.Create(_options.TargetHostId, idempotencyKey));
         _logger.LogInformation("Published RestartInstrument for {InstrumentId}, key={Key}",
             consumerInstrumentId, idempotencyKey);
     }

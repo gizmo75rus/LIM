@@ -20,8 +20,11 @@ builder.Services.AddDbContext<AdapterDbContext>(o => o.UseNpgsql(connection));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<ReceptionService>();
+builder.Services.AddScoped<AssignmentSnapshotService>();
 builder.Services.AddSingleton<AdapterBus>();
 builder.Services.AddOptions<AdapterApiOptions>().BindConfiguration("AdapterApi")
+    .Validate(o => o.TestMappings.All(m => m.ConsumerInstrumentId != Guid.Empty && m.TestId != Guid.Empty && !string.IsNullOrWhiteSpace(m.InstrumentTestCode)) &&
+        o.TestMappings.GroupBy(m => (m.ConsumerInstrumentId, m.TestId)).All(g => g.Count() == 1), "Некорректные или повторяющиеся сопоставления тестов.")
     .Validate(o => !string.IsNullOrWhiteSpace(o.SourceId), "Требуется SourceId.")
     .Validate(o => o.ApiKey.Length >= 32, "Ключ API должен содержать не менее 32 символов.")
     .Validate(o => o.AllowedInstrumentIds.Length > 0 && o.AllowedInstrumentIds.All(id => id != Guid.Empty),
@@ -48,6 +51,10 @@ app.MapGet("/health/ready", async (AdapterDbContext db, AdapterBus bus, Cancella
     {
         // Запрос проверяет не только соединение, но и применение схемы.
         await db.Inbox.AnyAsync(ct);
+        await db.Outbox.Select(entry => new { entry.Kind, entry.DestinationQueue }).FirstOrDefaultAsync(ct);
+        await db.InstrumentEvents.AnyAsync(ct);
+        await db.RawData.Select(entry => new { entry.IsWriteAttempt, entry.Profile }).FirstOrDefaultAsync(ct);
+        await db.Orders.Select(entry => entry.ConsumerInstrumentId).FirstOrDefaultAsync(ct);
         return bus.IsReady ? Results.Ok(new { Status = "Ready" }) : Results.StatusCode(503);
     }
     catch (Exception) when (!ct.IsCancellationRequested) { return Results.StatusCode(503); }

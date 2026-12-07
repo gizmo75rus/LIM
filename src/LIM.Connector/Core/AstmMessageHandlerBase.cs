@@ -4,6 +4,8 @@ using LIM.Connector.Configuration;
 using LIM.Connector.Events;
 using LIM.Connector.Models;
 using LIM.Connector.Protocols.Astm;
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Serialization;
 using Microsoft.Extensions.Logging;
 
 namespace LIM.Connector.Core;
@@ -36,14 +38,14 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
     {
         var remote = args.RemoteAddress ?? Host.RemoteAddress ?? "";
         var version = Volatile.Read(ref _connectionVersion);
-        Enqueue(() =>
+        EnqueueAsync(async () =>
         {
             OnReceived(args.Data);
-            try { ParseChunk(args.Data, args.RawData, remote, version, args.ConnectionId); }
+            try { await ParseChunkAsync(args.Data, args.RawData, remote, version, args.ConnectionId).ConfigureAwait(false); }
             catch { ClearPartial(); throw; }
         });
     }
-    private void ParseChunk(string data, string raw, string remote, int version, long connectionId)
+    private async Task ParseChunkAsync(string data, string raw, string remote, int version, long connectionId)
     {
         _partialRaw.Add(raw);
         foreach (var ch in data)
@@ -72,7 +74,14 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
                     EscapeDelimiter = record[4]
                 };
                 var fields = record.Split(record[1]);
-                if (fields.Length > 2 && fields[2].Length != 0) _current.Id = fields[2];
+                if (fields.Length > 2 && fields[2].Length != 0) _current.ExternalMessageId = fields[2];
+                _current.Context = new InstrumentMessageContext
+                {
+                    Id = Guid.NewGuid(), ConsumerInstrumentId = ConsumerInstrumentId,
+                    SessionId = Host.Channel.GetSessionId(connectionId), Profile = Instrument.Profile,
+                    Format = "LIS02", ExternalMessageId = _current.ExternalMessageId,
+                    RemoteAddress = remote, ReceivedAt = DateTimeOffset.UtcNow
+                };
                 _hasPatient = _hasOrder = false;
             }
             if (_current == null) throw new FormatException("LIS02 record without header.");
@@ -89,7 +98,11 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
 
             // LIS02 §4.2 permits saving more frequently than hierarchy changes. One atomic record
             // checkpoint avoids losing acknowledged data even if the later L/EOT never arrives.
-            Data.SaveCheckpoint(ConsumerInstrumentId, new MessageCheckpoint("LIS02", _current.Id, _current.Records.Count + 1, record + CR, type == 'L'));
+            await Data.SaveRecordAsync(new ProtocolRecordData
+            {
+                Id = InstrumentIdentity.Create(_current.Context!.Id.ToString(), (_current.Records.Count + 1).ToString()),
+                Context = _current.Context, Number = _current.Records.Count + 1, Text = record + CR, IsComplete = type == 'L'
+            }).ConfigureAwait(false);
             _current.Records.Add(record);
             foreach (var frame in _partialRaw) if (!_current.RawData.Contains(frame)) _current.RawData.Add(frame);
             if (!_current.RawData.Contains(raw)) _current.RawData.Add(raw);
@@ -97,7 +110,11 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
             if (type != 'L') continue;
             var message = _current; _current = null; _messageLength = 0;
             // Persistence no longer depends on EOT. Replies wait for the peer to release the line.
-            ProcessMessage(message);
+            var logical = string.Join(CR, message.Records) + CR;
+            BeginMessage("LIS02", message.ExternalMessageId, logical, message.RemoteAddress,
+                message.Context!.SessionId, message.Context.Id, message.Context.ReceivedAt);
+            await SaveRawAsync(string.Concat(message.RawData), message.RemoteAddress, logical).ConfigureAwait(false);
+            await ProcessMessageAsync(message).ConfigureAwait(false);
             if (message.IsQuery) _queries.Enqueue((message, message.ConnectionVersion));
         }
     }
@@ -138,17 +155,14 @@ public abstract class AstmMessageHandlerBase : MessageHandlerBase
     }
     // A protocol error must never delete completed messages or already persisted checkpoints.
     protected virtual void ValidateRecord(string record) { }
-    protected virtual void ProcessMessage(AstmMessage message)
+    protected virtual async Task ProcessMessageAsync(AstmMessage message)
     {
-        if (message.IsResult) ProcessResultMessage(message);
-        if (message.IsOrder) ProcessOrderMessage(message);
+        if (message.IsResult) await ProcessResultMessageAsync(message).ConfigureAwait(false);
+        if (message.IsOrder) await ProcessOrderMessageAsync(message).ConfigureAwait(false);
     }
     protected virtual Task ProcessQueryMessageAsync(AstmMessage message) => Task.CompletedTask;
-    protected virtual void ProcessOrderMessage(AstmMessage message) { }
-    protected virtual void ProcessResultMessage(AstmMessage message)
-    {
-        foreach (var raw in message.RawData) SaveRaw(raw, message.RemoteAddress);
-    }
+    protected virtual Task ProcessOrderMessageAsync(AstmMessage message) => Task.CompletedTask;
+    protected virtual Task ProcessResultMessageAsync(AstmMessage message) => Task.CompletedTask;
     protected async Task<bool> TrySendToAnalyzerAsync(IEnumerable<string> records, CancellationToken cancellationToken = default, long? expectedConnectionId = null)
     {
         EnsureCurrentSession();

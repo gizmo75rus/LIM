@@ -1,4 +1,5 @@
 using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Serialization;
 using Microsoft.Extensions.Logging;
 using Rebus.Bus;
 using StackExchange.Redis;
@@ -38,7 +39,7 @@ public class IdempotencyService
         if (value.HasValue)
         {
             _logger.LogDebug("Idempotency cache hit for key {Key}", idempotencyKey);
-            return System.Text.Json.JsonSerializer.Deserialize<object>(value.ToString());
+            return System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(value.ToString(), LimJson.Options);
         }
 
         return null;
@@ -50,7 +51,7 @@ public class IdempotencyService
     public async Task CacheResponseAsync(string idempotencyKey, object response, CancellationToken ct = default)
     {
         var key = $"idempotency:response:{idempotencyKey}";
-        var json = System.Text.Json.JsonSerializer.Serialize(response);
+        var json = System.Text.Json.JsonSerializer.Serialize(response, LimJson.Options);
 
         await Database.StringSetAsync(key, json, _responseTtl);
         _logger.LogDebug("Cached response for idempotency key {Key}", idempotencyKey);

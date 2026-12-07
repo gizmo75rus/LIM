@@ -1,3 +1,5 @@
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Enums;
 using LIM.Connector.Models;
 using LIM.Connector.Configuration;
 using LIM.Connector.Abstraction;
@@ -29,24 +31,24 @@ namespace LIM.Connector.Behavior.MessageHandler
         protected override bool ShouldSendAck(string type, string msh15, string msh16, bool success)
             => type == "ORU";
 
-        protected override void ProcessOru(string[] segments, char fieldSep,
+        protected override async Task ProcessOruAsync(string[] segments, char fieldSep,
                                            string raw, string controlId, string msh16)
         {
             if (msh16 == "2")
             {
-                ProcessQualityControl(segments, fieldSep, raw);
+                await ProcessQualityControlAsync(segments, fieldSep, raw).ConfigureAwait(false);
                 return;
             }
 
             if (msh16 == "1") throw new NotSupportedException("MedicalSystem calibration results are not supported.");
-            ProcessPatientResult(segments, fieldSep, raw);
+            await ProcessPatientResultAsync(segments, fieldSep, raw).ConfigureAwait(false);
         }
 
         /// <summary>
         /// Обычный результат образца (MSH-16 = 0).
         /// Структура: MSH, PID, OBR, OBX (может быть несколько OBX).
         /// </summary>
-        private void ProcessPatientResult(string[] segments, char fieldSep, string raw)
+        private async Task ProcessPatientResultAsync(string[] segments, char fieldSep, string raw)
         {
             string? patientId = null;
             string? sampleBarcode = null;
@@ -96,19 +98,19 @@ namespace LIM.Connector.Behavior.MessageHandler
                         $"nature={nature} raw={rawResult} time={obsTime} " +
                         $"doctor={examDoctor ?? observer}");
 
-                    Data.SaveResult(ConsumerInstrumentId, new InstrumentResult(patientId, sampleBarcode, testName, value, units, refRange, abnormal, valueType, obsTime, raw));
+                    await SaveResultAsync(new ReceivedTestResult(patientId, sampleBarcode, testName, value, units, refRange, abnormal, valueType, obsTime, raw));
                 }
             }
 
             // Сырой лог всего пакета.
-            SaveRaw(raw);
+
         }
 
         /// <summary>
         /// QC-результат (MSH-16 = 2). В сообщении только MSH + OBR,
         /// поля OBR-11..23 несут QC-параметры.
         /// </summary>
-        private void ProcessQualityControl(string[] segments, char fieldSep, string raw)
+        private async Task ProcessQualityControlAsync(string[] segments, char fieldSep, string raw)
         {
             foreach (var seg in segments.Where(s => s.StartsWith("OBR")))
             {
@@ -134,10 +136,9 @@ namespace LIM.Connector.Behavior.MessageHandler
                     $"lot={lotNumber} mean={mean} sd={sd} result={result} " +
                     $"{units} flag={flag} rule={qcRule}");
 
-                Data.SaveQualityControl(ConsumerInstrumentId, new QualityControlResult(barcode, qcName, lotNumber, mean, sd, result, units, flag, qcRule, raw));
+                await SaveQualityControlAsync(new ReceivedQualityControlResult(barcode, qcName, lotNumber, mean, sd, result, units, flag, qcRule, raw));
             }
 
-            SaveRaw(raw);
         }
 
 
@@ -145,7 +146,7 @@ namespace LIM.Connector.Behavior.MessageHandler
         /// Обработка QRY^Q02 и формирование ответа DSR^Q03.
         /// Формат ответа: MSH + MSA(OK/NF) + DSP1(пациент) + DSP2(образец) + DSP3(проекты).
         /// </summary>
-        protected override void ProcessQry(string[] segments, char fieldSep, string controlId)
+        protected override async Task ProcessQryAsync(string[] segments, char fieldSep, string controlId)
         {
             string? queryFormat = null;  // QRD-3: SN (sample number) или BC (barcode)
             string? barcode = null;  // QRD-9: sample number или barcode
@@ -174,7 +175,7 @@ namespace LIM.Connector.Behavior.MessageHandler
             }
 
             Logger.LogTrace("Requesting tests for barcode {Barcode}", barcode);
-            var codes = Data.GetOrders(ConsumerInstrumentId, barcode).SelectMany(order => order.Analyses).ToList();
+            var codes = (await GetOrdersAsync(barcode).ConfigureAwait(false)).SelectMany(order => order.Tests).ToList();
 
             if (codes.Count == 0)
             {

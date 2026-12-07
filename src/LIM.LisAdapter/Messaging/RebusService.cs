@@ -1,5 +1,6 @@
 using LIM.LisAdapter.Application;
 using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Rebus;
 using Microsoft.Extensions.Options;
 using Rebus.Activation;
 using Rebus.Bus;
@@ -8,7 +9,6 @@ using Rebus.Messages;
 using Rebus.Pipeline;
 using Rebus.Pipeline.Receive;
 using Rebus.Retry.Simple;
-using Rebus.Serialization.Json;
 
 namespace LIM.LisAdapter.Messaging;
 
@@ -18,11 +18,14 @@ public sealed class BrokerOptions
     public string InputQueue { get; set; } = "lim.lis-adapter";
     public string RawInputQueue { get; set; } = "lim.lis-adapter.raw";
     public string ConnectorHostQueue { get; set; } = "lim.connector-host";
+    public string ExchangeName { get; set; } = "lim.direct";
+    public string ExchangeTopicName { get; set; } = "lim.topic";
 }
 
 public sealed class AdapterBus
 {
     private IBus? _bus;
+    public RebusDeliveryTracker Delivery { get; } = new();
     private int _rawReady;
     public bool IsReady => Volatile.Read(ref _bus) is not null && Volatile.Read(ref _rawReady) == 1;
     public void SetRawReady(bool ready) => Volatile.Write(ref _rawReady, ready ? 1 : 0);
@@ -51,16 +54,27 @@ public sealed class RebusService(IServiceScopeFactory scopes, IOptions<BrokerOpt
                 {
                     activator.Handle<ReceivedTestResult>((_, context, message) => ReceiveAsync(message, context, ct));
                     activator.Handle<ReceivedQualityControlResult>((_, context, message) => ReceiveAsync(message, context, ct));
+                    activator.Handle<ReceivedInstrumentMessage>((_, context, message) => ReceiveAsync(message, context, ct));
+                    activator.Handle<ReceivedOrder>((_, context, message) => ReceiveAsync(message, context, ct));
+                    activator.Handle<ProtocolRecordData>((_, context, message) => ReceiveAsync(message, context, ct));
+                    activator.Handle<ExportDeliveryCompleted>((_, context, message) => ReceiveAsync(message, context, ct));
+                    activator.Handle<AssignmentSnapshotRequested>(async (bus, message) =>
+                    {
+                        await using var scope = scopes.CreateAsyncScope();
+                        await scope.ServiceProvider.GetRequiredService<AssignmentSnapshotService>().ReplyAsync(message, ct);
+                    });
                 }
                 var settings = options.Value;
                 var queue = raw ? settings.RawInputQueue : settings.InputQueue;
                 var bus = Configure.With(activator)
-                    .Transport(t => t.UseRabbitMq(settings.ConnectionString, queue)
+                    .Transport(t => holder.Delivery.Configure(t.UseRabbitMq(settings.ConnectionString, queue))
+                        .ExchangeNames(settings.ExchangeName, settings.ExchangeTopicName)
                         .SetPublisherConfirms(true).Prefetch(1)
                         .DefaultQueueOptions(q => { q.SetDurable(true); q.SetAutoDelete(false); }))
-                    .Serialization(s => s.UseSystemJson(JsonDefaults.Options))
+                    .Serialization(LimRebusSerialization.Configure)
                     .Options(o =>
                     {
+                        LimRebusSerialization.ConfigureTopics(o);
                         o.SetNumberOfWorkers(0);
                         o.SetMaxParallelism(1);
                         o.SetWorkerShutdownTimeout(TimeSpan.FromSeconds(30));
@@ -69,11 +83,11 @@ public sealed class RebusService(IServiceScopeFactory scopes, IOptions<BrokerOpt
                             .OnReceive(new IncomingArchiveStep(scopes, clock), PipelineRelativePosition.Before,
                                 typeof(DeserializeIncomingMessageStep)));
                     }).Start();
-                if (raw) await bus.Subscribe<RawInstrumentData>();
+                if (raw) await LimRebusSerialization.SubscribeAsync(bus, typeof(RawInstrumentData));
                 else
                 {
-                    await bus.Subscribe<ReceivedTestResult>();
-                    await bus.Subscribe<ReceivedQualityControlResult>();
+                    await LimRebusSerialization.SubscribeAsync(bus, typeof(ReceivedTestResult));
+                    await LimRebusSerialization.SubscribeAsync(bus, typeof(ReceivedQualityControlResult));
                     holder.Set(bus);
                 }
                 bus.Advanced.Workers.SetNumberOfWorkers(1);

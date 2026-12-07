@@ -16,4 +16,17 @@ public sealed record ConnectorConfigurationData : IConnectorConfiguration
     public string HostAddress { get; init; } = "";
     public int Port { get; init; }
     public TimeSpan ExportInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    public static ConnectorConfigurationData From(IConnectorConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return new ConnectorConfigurationData
+        {
+            ConsumerInstrumentId = configuration.ConsumerInstrumentId,
+            Profile = configuration.Profile, SystemName = configuration.SystemName,
+            AnalyzerName = configuration.AnalyzerName, TransportMode = configuration.TransportMode,
+            HostAddress = configuration.HostAddress, Port = configuration.Port,
+            ExportInterval = configuration.ExportInterval
+        };
+    }
 }

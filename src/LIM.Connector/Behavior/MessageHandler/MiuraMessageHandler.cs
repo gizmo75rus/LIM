@@ -1,3 +1,5 @@
+using LIM.SharedKernel.Messages;
+using LIM.SharedKernel.Enums;
 using System.Globalization;
 using LIM.Connector.Abstraction;
 using LIM.Connector.Configuration;
@@ -36,18 +38,18 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
         var allTests = selector == "ALL";
         var code = allTests ? "" : TestCode(selector, message.ComponentDelimiter);
         var allSamples = sample == "ALL";
-        var orders = Data.GetOrders(ConsumerInstrumentId, allSamples ? null : sample);
+        var orders = await GetOrdersAsync(allSamples ? null : sample).ConfigureAwait(false);
         var records = new List<string> { Header() };
         var patientNumber = 0;
-        foreach (var order in orders.Where(order => allSamples || order.Barcode == sample))
+        foreach (var order in orders.Where(order => allSamples || order.Order.Specimen.Barcode == sample))
         {
-            var analyses = order.Analyses.Where(analysis => allTests || analysis.Code == code).DistinctBy(analysis => analysis.Code).ToArray();
+            var analyses = order.Tests.Where(analysis => allTests || analysis.Code == code).DistinctBy(analysis => analysis.Code).ToArray();
             if (analyses.Length == 0) continue;
-            var barcode = Text(order.Barcode, 200, "Sample barcode");
-            if (!_options.SampleTypes.TryGetValue(order.Biomaterial, out var specimen))
-                throw new NotSupportedException($"Miura sample type is not configured for {order.Biomaterial}.");
-            if (!_options.PatientTypes.TryGetValue(order.Patient.Gender, out var patient))
-                throw new NotSupportedException($"Miura patient type is not configured for {order.Patient.Gender}.");
+            var barcode = Text(order.Order.Specimen.Barcode, 200, "Sample barcode");
+            if (!_options.SampleTypes.TryGetValue(order.Order.Specimen.BiomaterialType, out var specimen))
+                throw new NotSupportedException($"Miura sample type is not configured for {order.Order.Specimen.BiomaterialType}.");
+            if (!_options.PatientTypes.TryGetValue(order.Order.PatientContext.Sex, out var patient))
+                throw new NotSupportedException($"Miura patient type is not configured for {order.Order.PatientContext.Sex}.");
             records.Add($"P|{++patientNumber}|"); // Revision F ignores private patient data.
             var sequence = 0;
             foreach (var analysis in analyses)
@@ -57,7 +59,7 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
                 fields[2] = barcode;
                 fields[4] = "^^^" + Text(analysis.Code, 2, "Method barcode", exact: true);
                 fields[5] = "R";
-                fields[6] = order.Date == default ? "" : order.Date.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+                fields[6] = ""; // The common assignment does not invent a collection or order timestamp.
                 fields[11] = allSamples ? "N" : "A";
                 fields[15] = specimen.ToString();
                 fields[18] = patient.ToString();
@@ -70,9 +72,9 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
         await TrySendToAnalyzerAsync(records, expectedConnectionId: message.ConnectionId).ConfigureAwait(false);
     }
 
-    protected override void ProcessMessage(AstmMessage message)
+    protected override async Task ProcessMessageAsync(AstmMessage message)
     {
-        if (!message.IsQuery) foreach (var raw in message.RawData) SaveRaw(raw, message.RemoteAddress);
+
         var termination = Field(message.Records[^1].Split(message.FieldDelimiter), 3);
         if (termination == "I")
         {
@@ -111,7 +113,7 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
                 case 'C':
                     if (current == null) throw new FormatException("Miura comment requires a preceding result.");
                     var comment = Text(Field(fields, 4), 4, "Instrument comment");
-                    current.Comments.Add(new InstrumentComment(Field(fields, 3), comment, Field(fields, 5)));
+                    current.Comments.Add(new InstrumentCommentData(Field(fields, 3), comment, Field(fields, 5)));
                     break;
             }
         }
@@ -119,7 +121,7 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
         var rawMessage = string.Concat(message.RawData);
         foreach (var result in parsed)
         {
-            var details = new ResultDetails
+            var details = new InstrumentResultDetails
             {
                 Status = Field(result.Fields, 9),
                 SampleType = Field(result.Order, 16),
@@ -130,13 +132,13 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
             };
             if (Field(result.Order, 12) == "Q")
             {
-                Data.SaveQualityControl(ConsumerInstrumentId, new QualityControlResult(result.Barcode, result.Barcode, "", "", "",
+                await SaveQualityControlAsync(new ReceivedQualityControlResult(result.Barcode, result.Barcode, "", "", "",
                     Field(result.Fields, 4), Field(result.Fields, 5), Field(result.Fields, 7), "", rawMessage)
-                { TestCode = result.Code, ObservationTime = Field(result.Fields, 13), Details = details });
+                { InstrumentTestCode = result.Code, ObservationTime = Field(result.Fields, 13), Details = details });
             }
             else
             {
-                Data.SaveResult(ConsumerInstrumentId, new InstrumentResult(result.PatientId, result.Barcode, result.Code,
+                await SaveResultAsync(new ReceivedTestResult(result.PatientId, result.Barcode, result.Code,
                     Field(result.Fields, 4), Field(result.Fields, 5), Field(result.Fields, 6), Field(result.Fields, 7),
                     "", Field(result.Fields, 13), rawMessage)
                 { Details = details });
@@ -173,6 +175,6 @@ public sealed class MiuraMessageHandler : AstmMessageHandlerBase
     }
     private sealed record ReceivedResult(string? PatientId, string Barcode, string Code, string[] Order, string[] Fields)
     {
-        public List<InstrumentComment> Comments { get; } = new();
+        public List<InstrumentCommentData> Comments { get; } = new();
     }
 }

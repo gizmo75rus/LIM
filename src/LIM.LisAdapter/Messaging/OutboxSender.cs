@@ -37,9 +37,14 @@ public sealed class OutboxSender(IServiceScopeFactory scopes, AdapterBus bus, IO
         if (entry is null) return false;
         try
         {
-            var message = JsonSerializer.Deserialize<OrderChanged>(entry.Payload, JsonDefaults.Options)!;
-            await bus.Current.Advanced.Routing.Send(options.Value.ConnectorHostQueue, message,
-                new Dictionary<string, string> { [Headers.MessageId] = entry.Id.ToString() });
+            object message = entry.Kind switch
+            {
+                nameof(OrderChanged) => JsonSerializer.Deserialize<OrderChanged>(entry.Payload, JsonDefaults.Options)!,
+                nameof(ExportResultData) => JsonSerializer.Deserialize<ExportResultData>(entry.Payload, JsonDefaults.Options)!,
+                nameof(AssignmentSnapshot) => JsonSerializer.Deserialize<AssignmentSnapshot>(entry.Payload, JsonDefaults.Options)!,
+                _ => throw new InvalidOperationException("Unsupported Outbox message kind.")
+            };
+            await bus.Delivery.SendAsync(bus.Current, entry.DestinationQueue ?? options.Value.ConnectorHostQueue, message, entry.Id);
             entry.SentAt = clock.GetUtcNow();
             entry.LastError = null;
         }

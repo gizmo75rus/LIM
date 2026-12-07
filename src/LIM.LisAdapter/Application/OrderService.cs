@@ -52,6 +52,7 @@ public sealed class OrderService(AdapterDbContext db, TimeProvider clock)
             db.Orders.Add(stored);
         }
         stored.Version = request.Version;
+        stored.ConsumerInstrumentId = request.Order.ConsumerInstrumentId;
         stored.IsCancelled = request.IsCancelled;
         stored.Payload = JsonSerializer.Serialize(request.Order, JsonDefaults.Options);
         db.OrderRevisions.Add(new OrderRevision
@@ -71,5 +72,5 @@ public sealed class OrderService(AdapterDbContext db, TimeProvider clock)
 
 public static class JsonDefaults
 {
-    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web);
+    public static JsonSerializerOptions Options => SharedKernel.Serialization.LimJson.Options;
 }

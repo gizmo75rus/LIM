@@ -9,15 +9,22 @@ namespace LIM.Connector.Core;
 public abstract class Hl7MessageHandlerBase : MessageHandlerBase
 {
     private string _remoteAddress = "";
+    private Guid _sessionId;
+    private DateTimeOffset _receivedAt;
     protected Hl7MessageHandlerBase(IHost host, ILogger logger, InstrumentOptions instrument, IInstrumentDataService data)
         : base(host, logger, instrument, data) => Host.MessageReceived += Received;
     private void Received(object? sender, ChannelDataEventArgs e)
     {
-        var remote = (Host.RemoteAddress ?? "");
-        Enqueue(() => { _remoteAddress = remote; OnReceived(e.Data); HandleHl7Message(e.Data, e.RawData); });
+        var remote = e.RemoteAddress ?? Host.RemoteAddress ?? "";
+        var sessionId = Host.Channel.GetSessionId(e.ConnectionId);
+        var receivedAt = DateTimeOffset.UtcNow;
+        EnqueueAsync(async () =>
+        {
+            _remoteAddress = remote; _sessionId = sessionId; _receivedAt = receivedAt;
+            OnReceived(e.Data); await HandleHl7MessageAsync(e.Data, e.RawData).ConfigureAwait(false);
+        });
     }
-    protected new void SaveRaw(string raw, string? remote = null) => base.SaveRaw(raw, remote ?? _remoteAddress);
-    protected virtual void HandleHl7Message(string hl7, string raw)
+    protected virtual async Task HandleHl7MessageAsync(string hl7, string raw)
     {
         var segments = hl7.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length == 0 || !segments[0].StartsWith("MSH", StringComparison.Ordinal) || segments[0].Length < 4)
@@ -29,13 +36,15 @@ public abstract class Hl7MessageHandlerBase : MessageHandlerBase
         var type = FirstComponent(messageType);
         var msh15 = GetField(msh, 14);
         var msh16 = GetField(msh, 15);
+        BeginMessage("HL7", controlId, hl7, _remoteAddress, _sessionId, receivedAt: _receivedAt);
         try
         {
+            await SaveRawAsync(raw, _remoteAddress, hl7).ConfigureAwait(false);
             switch (type)
             {
-                case "ORU": ProcessOru(segments, separator, raw, controlId, msh16); break;
-                case "ORM": ProcessOrm(segments, separator, controlId, msh16); break;
-                case "QRY": ProcessQry(segments, separator, controlId); break;
+                case "ORU": await ProcessOruAsync(segments, separator, raw, controlId, msh16).ConfigureAwait(false); break;
+                case "ORM": await ProcessOrmAsync(segments, separator, controlId, msh16).ConfigureAwait(false); break;
+                case "QRY": await ProcessQryAsync(segments, separator, controlId).ConfigureAwait(false); break;
                 case "ACK": ProcessIncomingAck(segments, separator); break;
                 default: throw new NotSupportedException("Unsupported HL7 message type: " + messageType);
             }
@@ -47,10 +56,10 @@ public abstract class Hl7MessageHandlerBase : MessageHandlerBase
         }
         if (ShouldSendAck(type, msh15, msh16, true)) SendAck(controlId, messageType, "AA", "Message accepted");
     }
-    protected abstract void ProcessOru(string[] segments, char fieldSep, string raw, string controlId, string msh16);
-    protected virtual void ProcessOrm(string[] segments, char fieldSep, string controlId, string msh16)
+    protected abstract Task ProcessOruAsync(string[] segments, char fieldSep, string raw, string controlId, string msh16);
+    protected virtual Task ProcessOrmAsync(string[] segments, char fieldSep, string controlId, string msh16)
         => throw new NotSupportedException("ORM processing is not implemented for this instrument.");
-    protected virtual void ProcessQry(string[] segments, char fieldSep, string controlId)
+    protected virtual Task ProcessQryAsync(string[] segments, char fieldSep, string controlId)
         => throw new NotSupportedException("QRY processing is not implemented for this instrument.");
     protected virtual void ProcessIncomingAck(string[] segments, char fieldSep)
     {

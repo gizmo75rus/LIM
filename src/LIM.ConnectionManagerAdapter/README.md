@@ -26,7 +26,19 @@ REST API-адаптер в DMZ для управления коннектора�
 Двухуровневая защита:
 
 1. **Adapter (кэш ответов):** `idempotencyKey` → сохранённый HTTP-ответ в Redis (TTL 24ч)
-2. **ConnectorHost (защита от дубликатов):** Redis `processed:{key}` (TTL 1ч)
+2. **ConnectorHost (защита от дубликатов):** долговечный локальный журнал команды и её завершения (без TTL Redis)
+
+## Сериализация и конфигурация Rebus
+
+REST, Redis и Rebus используют `System.Text.Json`. Общие настройки JSON находятся
+в `LIM.SharedKernel.Serialization.LimJson`, настройки сообщений — в
+`LimRebusSerialization`. Используется один Autofac-контейнер для контроллеров,
+обработчиков и общего кеша статусов.
+
+Rebus читает `ConnectionManagerAdapter:RabbitMQConnection`; обязательный параметр
+`Queue` по умолчанию задан как `lim.connection-manager-adapter`. Сервис жизненного
+цикла создаёт подписки перед запуском обработки. Правила совместимости и настройка
+exchanges описаны в [SharedKernel](../LIM.SharedKernel/README.md#json-и-совместимость-rebus).
 
 ## Зависимости
 
@@ -130,3 +142,8 @@ src/LIM.ConnectionManagerAdapter/
   "message": "Configuration accepted for processing"
 }
 ```
+
+Команды отправляются непосредственно в `ConnectionManagerAdapter:ConnectorHostQueue`.
+`TargetHostId` должен соответствовать целевому хосту; `*` предназначен для локальной
+конфигурации с единственным хостом. Подтверждение RabbitMQ не означает завершения
+операции коннектора. У разных хостов должны быть разные входящие очереди.

@@ -7,11 +7,7 @@ using LIM.SharedKernel.Rebus;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Rebus.Bus;
-using Rebus.Config;
-using Rebus.Serialization.Json;
 using Serilog;
-using Serilog.Events;
 using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -35,11 +31,10 @@ builder.Services.AddSingleton<CommandPublisher>();
 builder.Services.AddSingleton<InstrumentStatusCache>();
 
 // Autofac + Rebus
-var containerBuilder = new ContainerBuilder();
-containerBuilder.Populate(builder.Services);
-containerBuilder.RegisterModule(new AutofacRebusModule());
-var container = containerBuilder.Build();
-builder.Services.AddSingleton<IBus>(sp => container.Resolve<IBus>());
+builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
+builder.Host.ConfigureContainer<ContainerBuilder>(container => container.RegisterModule(
+    new AutofacRebusModule("ConnectionManagerAdapter:RabbitMQConnection", typeof(HostStatusReportHandler).Assembly)));
+builder.Services.AddHostedService<RebusLifecycleService>();
 
 // Serilog
 builder.Host.UseSerilog((context, loggerConfig) =>
@@ -48,7 +43,13 @@ builder.Host.UseSerilog((context, loggerConfig) =>
         .Enrich.WithProperty("Application", "LIM.ConnectionManagerAdapter")
         .Enrich.FromLogContext());
 
-builder.Services.AddControllers();
+builder.Services.AddControllers().AddJsonOptions(o =>
+{
+    var json = LIM.SharedKernel.Serialization.LimJson.Options;
+    o.JsonSerializerOptions.PropertyNamingPolicy = json.PropertyNamingPolicy;
+    o.JsonSerializerOptions.PropertyNameCaseInsensitive = json.PropertyNameCaseInsensitive;
+    o.JsonSerializerOptions.NumberHandling = json.NumberHandling;
+});
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();

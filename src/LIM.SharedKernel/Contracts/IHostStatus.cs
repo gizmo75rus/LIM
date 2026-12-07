@@ -8,7 +8,7 @@ public interface IHostStatus
     /// <summary>Идентификатор хоста (UUID, генерируется при первом запуске).</summary>
     string HostId { get; }
 
-    /// <summary>Момент подключения к инфраструктуре (RabbitMQ, Redis).</summary>
+    /// <summary>Момент начала работы хоста; неизменен в течение запуска, включая офлайн-работу.</summary>
     DateTimeOffset ConnectedAt { get; }
 
     /// <summary>Состояния назначенных приборов.</summary>
