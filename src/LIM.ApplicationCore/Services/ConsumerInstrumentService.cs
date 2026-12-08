@@ -55,6 +55,8 @@ public class ConsumerInstrumentService : AbstractService, IConsumerInstrumentSer
             .Where(x=> x.Id == consumerInstrument.Id)
             .FirstOrDefaultAsync(_cts.Token) ?? throw CommonException.FailedToSaveObject;
         
+        await CopyResearchsFromMasterAsync(consumerInstrument.Id, instrumentId, _cts.Token);
+        
         return ConsumerInstrumentEntry.Map(consumerInstrument);
     }
 
@@ -85,5 +87,33 @@ public class ConsumerInstrumentService : AbstractService, IConsumerInstrumentSer
             .Include(x => x.Instrument)
             .ThenInclude(x => x.Manufacturer)
             .ToDictionaryAsync(key => key.Id, value =>(string?)value.LookupName, _cts.Token);
+    }
+
+    public async Task CopyResearchsFromMasterAsync(Guid consumerInstrumentId, int instrumentId, CancellationToken ct = default)
+    {
+        var masterResearchs = await _repository.Record<TestCatalog>()
+            .Where(tc => tc.InstrumentId == instrumentId)
+            .ToListAsync(ct);
+
+        if (!masterResearchs.Any())
+        {
+            _logger.LogInformation("No test catalog entries found for instrument {InstrumentId}, skipping research copy.", instrumentId);
+            return;
+        }
+
+        var researchs = masterResearchs.Select(tc => new Research
+        {
+            ConsumerInstrumentId = consumerInstrumentId,
+            TestId = tc.Id,
+            Name = tc.Name,
+            LisTestId = tc.LisTestId,
+            MisTestId = tc.MisTestId,
+            Code = tc.Code,
+            Number = tc.Number
+        }).ToList();
+
+        await _repository.AddAsync(researchs, ct);
+        
+        _logger.LogInformation("Copied {Count} research entries from master catalog to consumer instrument {ConsumerInstrumentId}.", researchs.Count, consumerInstrumentId);
     }
 }

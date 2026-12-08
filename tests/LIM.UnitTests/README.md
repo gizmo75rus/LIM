@@ -6,6 +6,7 @@
 
 | Каталог | Объект проверки | Категория |
 | --- | --- | --- |
+| `ApplicationCore` | Маппинг Research→IInstrumentTestMapping, DTO-маппинг TestCatalog, копирование из мастера | Unit |
 | `Infrastructure` | Репозиторий с EF InMemory и текущий пользователь | Unit |
 | `Connector/Protocols` | ASTM, MLLP и сообщения Beckman Coulter | Unit |
 | `Connector/MessageHandlers` | Форматы приборов, асинхронные контракты, ответы и ошибки | Unit |

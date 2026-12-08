@@ -1,3 +1,4 @@
+using LIM.ApplicationCore.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace LIM.LisAdapter.Persistence;
@@ -13,6 +14,7 @@ public sealed class AdapterDbContext(DbContextOptions<AdapterDbContext> options)
     public DbSet<RawInstrumentDataEntity> RawData => Set<RawInstrumentDataEntity>();
     public DbSet<IncomingTransportMessage> IncomingMessages => Set<IncomingTransportMessage>();
     public DbSet<ReceivedInstrumentEvent> InstrumentEvents => Set<ReceivedInstrumentEvent>();
+    public DbSet<Research> Researchs => Set<Research>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -33,5 +35,15 @@ public sealed class AdapterDbContext(DbContextOptions<AdapterDbContext> options)
         model.Entity<ReceivedQualityControlEntity>().HasIndex(x => x.Id).IsUnique();
         model.Entity<RawInstrumentDataEntity>().ToTable("raw_data").HasKey(x => x.Id);
         model.Entity<RawInstrumentDataEntity>().HasIndex(x => new { x.SessionId, x.SequenceNumber });
+
+        // Research — персональный справочник анализов (маппинг IInstrumentTestMapping)
+        model.Entity<Research>().ToTable("researchs").HasKey(x => x.Id);
+        model.Entity<Research>().Property(x => x.Code).HasMaxLength(10);
+        model.Entity<Research>().Property(x => x.LisTestId).HasMaxLength(50);
+        model.Entity<Research>().Property(x => x.MisTestId).HasMaxLength(50);
+        model.Entity<Research>().Property(x => x.Name).HasMaxLength(250);
+        model.Entity<Research>().HasIndex(x => new { x.ConsumerInstrumentId, x.TestId }).IsUnique();
+        model.Entity<Research>().HasOne(x => x.TestCatalog).WithMany().HasForeignKey(x => x.TestId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<Research>().HasOne(x => x.ConsumerDevice).WithMany(x => x.Researchs).HasForeignKey(x => x.ConsumerInstrumentId).OnDelete(DeleteBehavior.SetNull);
     }
 }

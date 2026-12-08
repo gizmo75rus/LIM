@@ -25,11 +25,20 @@ public class ResearchConfiguration : IEntityTypeConfiguration<Research>
         builder.Property(x => x.Name)
             .IsString(250);
 
+        // Composite unique key: (ConsumerInstrumentId, TestId)
+        builder.HasIndex(x => new { x.ConsumerInstrumentId, x.TestId })
+            .IsUnique();
+
+        // FK → TestCatalog (cascade delete)
+        builder.HasOne(x => x.TestCatalog)
+            .WithMany()
+            .HasForeignKey(x => x.TestId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // FK → ConsumerInstrument (set null)
         builder.HasOne(x => x.ConsumerDevice)
             .WithMany(x => x.Researchs)
             .HasForeignKey(x => x.ConsumerInstrumentId)
             .OnDelete(DeleteBehavior.SetNull);
-
-
     }
 }

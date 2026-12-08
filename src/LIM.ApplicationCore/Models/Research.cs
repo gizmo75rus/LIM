@@ -1,14 +1,24 @@
 using LIM.ApplicationCore.BaseObjects;
 using LIM.ApplicationCore.Enums;
+using LIM.SharedKernel.Contracts;
 
 namespace LIM.ApplicationCore.Models;
 
 /// <summary>
-/// Исследование, выполняемое инструментом
+/// Исследование, выполняемое инструментом (персональный справочник на уровне ConsumerInstrument)
+/// Реализует IInstrumentTestMapping для связи с кодами конкретного анализатора.
 /// </summary>
-public class Research : JournaledEntity<int>
+public class Research : JournaledEntity<int>, IInstrumentTestMapping
 {
-    public Guid? ConsumerInstrumentId { get; set; }
+    /// <summary>
+    /// Идентификатор экземпляра прибора (простой FK, не navigation)
+    /// </summary>
+    public Guid ConsumerInstrumentId { get; set; }
+
+    /// <summary>
+    /// Идентификатор теста в мастере-справочнике
+    /// </summary>
+    public Guid TestId { get; set; }
 
     /// <summary>
     /// Тип биоматериала
@@ -41,7 +51,18 @@ public class Research : JournaledEntity<int>
     public string? Name { get; set; }
 
     /// <summary>
-    /// применяется на устройстве
+    /// Экземпляр прибора
     /// </summary>
     public ConsumerInstrument? ConsumerDevice { get; set; }
+
+    /// <summary>
+    /// Мастер-справочник анализов
+    /// </summary>
+    public TestCatalog? TestCatalog { get; set; }
+
+    /// <inheritdoc />
+    string IInstrumentTestMapping.InstrumentTestCode => Code ?? string.Empty;
+
+    /// <inheritdoc />
+    string? IInstrumentTestMapping.InstrumentAssayNumber => Number?.ToString();
 }
