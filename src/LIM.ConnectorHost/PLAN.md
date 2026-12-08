@@ -4,6 +4,28 @@
 
 # План реализации LIM.ConnectorHost
 
+## Текущий статус
+
+| Этап | Статус |
+|------|--------|
+| **0** | Контракты в SharedKernel | ✅ ВЫПОЛНЕН |
+| **1** | Структура проекта | ✅ ВЫПОЛНЕН |
+| **2** | Зависимости проекта | ✅ ВЫПОЛНЕН |
+| **3** | Детали реализации | ✅ ЧАСТИЧНО (3.6 ConnectorCommandHandler не реализован) |
+| **4** | Интеграция в solution | ✅ ВЫПОЛНЕН |
+| **5** | Тестирование | ❌ НЕ НАЧАТ |
+| **6** | Docker | ❌ НЕ НАЧАТ |
+
+**Выполнено:** ~15-18 из 25-33 часов.
+
+**Ключевые незавершённые элементы:**
+- `ConnectorCommandHandler` + `IdempotencyChecker` — управление коннекторами через Rebus-команды
+- Unit-тесты
+- Dockerfile
+- Интеграционное тестирование
+
+---
+
 ## Предварительный анализ
 
 **Что уже есть:**
@@ -150,44 +172,31 @@ public interface IRestartInstrument
 
 ---
 
-## Этап 1: Структура проекта
+## Этап 1: Структура проекта ✅ ВЫПОЛНЕН
 
-```
-src/LIM.ConnectorHost/
-├── LIM.ConnectorHost.csproj
-├── Program.cs
-├── appsettings.json
-├── appsettings.Development.json
-├── README.md
-│
-├── Configuration/
-│   ├── ConnectorHostOptions.cs          # Основные настройки хоста
-│   └── ConnectorConfigurationMapper.cs  # ConsumerConfiguration → ConnectorOptions
-│
-├── Connectors/
-│   ├── IConnectorManager.cs             # Интерфейс управления
-│   ├── ConnectorManager.cs              # Реализация — оркестратор
-│   ├── ConnectorInstance.cs             # Обёртка над Connector с состоянием
-│   └── ConnectorFactory.cs              # Создание Connector из опций
-│
-├── Data/
-│   └── InstrumentDataService.cs         # IInstrumentDataService для коннектора
-│
-├── Messaging/
-│   ├── OrderChangedHandler.cs           # IHandleMessages<OrderChanged>
-│   ├── HostStatusPublisher.cs           # Публикация статусов в RabbitMQ
-│   └── ResultForwarder.cs               # Перенаправление результатов в LIS
-│
-├── Persistence/
-│   └── LocalConfigStore.cs              # JSON-файл для офлайн-запуска
-│
-├── Health/
-│   ├── HeartbeatService.cs              # Периодический heartbeat
-│   └── StatusReportingService.cs        # Отчёт состояния в менеджмент
-│
-└── Extensions/
-    └── ServiceCollectionExtensions.cs   # Регистрация всех сервисов
-```
+Все файлы из плана созданы и реализованы:
+
+| Файл | Статус |
+|------|--------|
+| `LIM.ConnectorHost.csproj` | ✅ |
+| `Program.cs` | ✅ |
+| `appsettings.json` | ✅ |
+| `appsettings.Development.json` | ✅ |
+| `README.md` | ✅ |
+| `Configuration/ConnectorHostOptions.cs` | ✅ |
+| `Configuration/ConnectorConfigurationMapper.cs` | ✅ |
+| `Connectors/IConnectorManager.cs` | ✅ |
+| `Connectors/ConnectorManager.cs` | ✅ |
+| `Connectors/ConnectorInstance.cs` | ✅ |
+| `Connectors/ConnectorFactory.cs` | ✅ |
+| `Data/InstrumentDataService.cs` | ✅ |
+| `Messaging/OrderChangedHandler.cs` | ✅ |
+| `Messaging/HostStatusPublisher.cs` | ✅ |
+| `Messaging/ResultForwarder.cs` | ✅ |
+| `Persistence/LocalConfigStore.cs` | ✅ |
+| `Health/HeartbeatService.cs` | ✅ |
+| `Health/StatusReportingService.cs` | ✅ |
+| `Extensions/ServiceCollectionExtensions.cs` | ✅ |
 
 ---
 
@@ -246,7 +255,10 @@ src/LIM.ConnectorHost/
 
 ---
 
-## Этап 2: Зависимости проекта LIM.ConnectorHost
+## Этап 2: Зависимости проекта LIM.ConnectorHost ✅ ВЫПОЛНЕН
+
+Сборка `LIM.ConnectorHost.csproj` содержит все необходимые зависимости.
+Отличия от плана: добавлены **Autofac** (DI-контейнер) и **Newtonsoft.Json** (сериализация LocalConfigStore).
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -263,10 +275,12 @@ src/LIM.ConnectorHost/
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Autofac" Version="8.2.0" />
+    <PackageReference Include="Autofac.Extensions.DependencyInjection" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="8.0.2" />
-    <PackageReference Include="Polly" Version="8.5.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="StackExchange.Redis" Version="2.8.24" />
     <PackageReference Include="Serilog.Extensions.Hosting" Version="8.0.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />
@@ -277,9 +291,9 @@ src/LIM.ConnectorHost/
 
 ---
 
-## Этап 3: Детали реализации
+## Этап 3: Детали реализации ✅ ВЫПОЛНЕН (частично)
 
-### 3.1. Точка входа (`Program.cs`)
+### 3.1. Точка входа (`Program.cs`) ✅ ВЫПОЛНЕН
 
 ```csharp
 var builder = Host.CreateApplicationBuilder(args);
@@ -317,7 +331,7 @@ var host = builder.Build();
 await host.RunAsync();
 ```
 
-### 3.2. Конфигурация (`Configuration/ConnectorHostOptions.cs`)
+### 3.2. Конфигурация (`Configuration/ConnectorHostOptions.cs`) ✅ ВЫПОЛНЕН
 
 ```csharp
 public class ConnectorHostOptions
@@ -338,7 +352,7 @@ public class ManagementOptions
 }
 ```
 
-### 3.3. Управление коннекторами (`Connectors/`)
+### 3.3. Управление коннекторами (`Connectors/`) ✅ ВЫПОЛНЕН
 
 **ConnectorInstance** — обёртка с состоянием:
 
@@ -396,7 +410,7 @@ public sealed class ConnectorManager : IConnectorManager, IHostedService
 - Использовать Polly `RetryAsync` с `WaitAndRetryAsync`
 - Логировать каждый перезапуск
 
-### 3.4. Данные для коннектора (`Data/InstrumentDataService.cs`)
+### 3.4. Данные для коннектора (`Data/InstrumentDataService.cs`) ✅ ВЫПОЛНЕН
 
 Реализация `IInstrumentDataService` — ключевой мост между коннектором и шиной:
 
@@ -424,7 +438,7 @@ public class InstrumentDataService : IInstrumentDataService
 2. Опубликовать в RabbitMQ (await, с retry через Polly)
 3. Если публикация не удалась — записать в локальный журнал для повторной отправки
 
-### 3.5. Обработка назначений (`Messaging/OrderChangedHandler.cs`)
+### 3.5. Обработка назначений (`Messaging/OrderChangedHandler.cs`) ✅ ВЫПОЛНЕН
 
 ```csharp
 public class OrderChangedHandler : IHandleMessages<OrderChanged>
@@ -442,7 +456,7 @@ public class OrderChangedHandler : IHandleMessages<OrderChanged>
 }
 ```
 
-### 3.6. Обработка команд управления (`Messaging/ConnectorCommandHandler.cs`)
+### 3.6. Обработка команд управления (`Messaging/ConnectorCommandHandler.cs`) ❌ НЕ ВЫПОЛНЕН
 
 ```csharp
 public class ConnectorCommandHandler :
@@ -498,7 +512,7 @@ public class IdempotencyChecker
 }
 ```
 
-### 3.7. Локальное хранилище (`Persistence/LocalConfigStore.cs`)
+### 3.7. Локальное хранилище (`Persistence/LocalConfigStore.cs`) ✅ ВЫПОЛНЕН
 
 ```csharp
 public class LocalConfigStore
@@ -512,7 +526,7 @@ public class LocalConfigStore
 }
 ```
 
-### 3.8. Здоровье (`Health/`)
+### 3.8. Здоровье (`Health/`) ✅ ВЫПОЛНЕН
 
 **HeartbeatService** — `PeriodicBackgroundService`:
 - Интервал: 15 секунд (настраивается)
@@ -526,106 +540,48 @@ public class LocalConfigStore
 
 ---
 
-## Этап 4: Интеграция с решением
+## Этап 4: Интеграция с решением ✅ ВЫПОЛНЕН
 
-Добавить в `LimsMain.sln`:
-
+Проект добавлен в `LimsMain.sln`:
 ```
 Project("{FAE04EC0-30F-11D3-BF4B-00C04F79EFBC}") = "LIM.ConnectorHost",
     "src\LIM.ConnectorHost\LIM.ConnectorHost.csproj",
-    "{NEW-GUID-HERE}"
+    "{899CFD73-4966-4897-B551-65F527B9FB6F}"
 EndProject
-Project("{FAE04EC0-30F-11D3-BF4B-00C04F79EFBC}") = "LIM.ConnectionManagerAdapter",
-    "src\LIM.ConnectionManagerAdapter\LIM.ConnectionManagerAdapter.csproj",
-    "{NEW-GUID-HERE}"
-EndProject
-```
-
-Добавить в секцию `NestedProjects`:
-```
-{NEW-GUID-HERE} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}  // ConnectorHost
-{NEW-GUID-HERE} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}  // ConnectionManagerAdapter
 ```
 
 ---
 
-## Этап 5: Тестирование
+## Этап 5: Тестирование ❌ НЕ ВЫПОЛНЕН
 
-**Unit-тесты** (`tests/LIM.ConnectorHost.Tests/`):
-- `ConnectorManagerTests` — применение конфигураций, перезапуск при сбое
-- `InstrumentDataServiceTests` — Redis операции, публикация результатов
-- `LocalConfigStoreTests` — загрузка/сохранение, атомарность
+**Unit-тесты** (`tests/LIM.ConnectorHost.Tests/`) — не созданы.
 
-**Unit-тесты** (`tests/LIM.ConnectionManagerAdapter.Tests/`):
-- `IdempotencyServiceTests` — дублирование запросов, TTL
-- `ConnectorsControllerTests` — валидация, idempotency key
-- `CommandPublisherTests` — публикация в RabbitMQ
-
-**Интеграционные тесты:**
-- Полный цикл: LIS → Adapter → RabbitMQ → ConnectorHost → Connector → результат → RabbitMQ → Adapter
-- Сбой коннектора и восстановление
-- Оффлайн-запуск (менеджмент недоступен, коннекторы работают из локального store)
-- Idempotency: повторный запрос с тем же ключом → одинаковый ответ
+**Интеграционные тесты** — не созданы.
 
 ---
 
-## Этап 6: Docker
+## Этап 6: Docker ❌ НЕ ВЫПОЛНЕН
 
-`src/LIM.ConnectorHost/Dockerfile`:
-
-```dockerfile
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
-WORKDIR /src
-COPY LimsMain.sln .
-COPY src/LIM.ConnectorHost/LIM.ConnectorHost.csproj src/LIM.ConnectorHost/
-COPY src/LIM.Connector/LIM.Connector.csproj src/LIM.Connector/
-COPY src/LIM.SharedKernel/LIM.SharedKernel.csproj src/LIM.SharedKernel/
-RUN dotnet restore
-COPY . .
-RUN dotnet publish src/LIM.ConnectorHost/LIM.ConnectorHost.csproj -c Release -o /app
-
-FROM mcr.microsoft.com/dotnet/aspnet:8.0
-WORKDIR /app
-COPY --from=build /app .
-ENTRYPOINT ["dotnet", "LIM.ConnectorHost.dll"]
-```
-
-`src/LIM.ConnectionManagerAdapter/Dockerfile`:
-
-```dockerfile
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
-WORKDIR /src
-COPY LimsMain.sln .
-COPY src/LIM.ConnectionManagerAdapter/LIM.ConnectionManagerAdapter.csproj src/LIM.ConnectionManagerAdapter/
-COPY src/LIM.SharedKernel/LIM.SharedKernel.csproj src/LIM.SharedKernel/
-RUN dotnet restore
-COPY . .
-RUN dotnet publish src/LIM.ConnectionManagerAdapter/LIM.ConnectionManagerAdapter.csproj -c Release -o /app
-
-FROM mcr.microsoft.com/dotnet/aspnet:8.0
-WORKDIR /app
-COPY --from=build /app .
-ENTRYPOINT ["dotnet", "LIM.ConnectionManagerAdapter.dll"]
-```
+`src/LIM.ConnectorHost/Dockerfile` — не создан.
 
 ---
 
 ## Сводная таблица объёмов
 
-| Этап | Задача | Оценка |
-|------|--------|--------|
-| **0** | Контракты в SharedKernel | 2-3 часа |
-| **0.1** | Новые контракты: RemoveInstrument, RestartInstrument, idempotencyKey | 1 час |
-| **1** | Структура проекта LIM.ConnectorHost, csproj, Program.cs | 1 час |
-| **1.1** | LIM.ConnectionManagerAdapter (DMZ, REST, idempotency) | 4-5 часов |
-| **2** | ConnectorInstance + ConnectorManager | 3-4 часа |
-| **3** | InstrumentDataService (Redis + RabbitMQ) | 3-4 часа |
-| **4** | OrderChangedHandler + ConnectorCommandHandler + ResultForwarder | 3 часа |
-| **5** | LocalConfigStore + Heartbeat + StatusReporting | 2-3 часа |
-| **6** | Интеграция в solution, Dockerfile, appsettings | 1 час |
-| **7** | Unit-тесты | 3-4 часа |
-| **8** | Интеграционное тестирование | 2-3 часа |
-| **Итого** | | **25-33 часа** |
+| Этап | Задача | Оценка | Статус |
+|------|--------|--------|--------|
+| **0** | Контракты в SharedKernel | 2-3 часа | ✅ ВЫПОЛНЕН |
+| **0.1** | Новые контракты: RemoveInstrument, RestartInstrument, idempotencyKey | 1 час | ✅ ВЫПОЛНЕН |
+| **1** | Структура проекта LIM.ConnectorHost, csproj, Program.cs | 1 час | ✅ ВЫПОЛНЕН |
+| **1.1** | LIM.ConnectionManagerAdapter (DMZ, REST, idempotency) | 4-5 часов | ⏳ В планах |
+| **2** | ConnectorInstance + ConnectorManager | 3-4 часа | ✅ ВЫПОЛНЕН |
+| **3** | InstrumentDataService (Redis + RabbitMQ) | 3-4 часа | ✅ ВЫПОЛНЕН (частично) |
+| **4** | OrderChangedHandler + ConnectorCommandHandler + ResultForwarder | 3 часа | ✅ Частично (ConnectorCommandHandler не реализован) |
+| **5** | LocalConfigStore + Heartbeat + StatusReporting | 2-3 часа | ✅ ВЫПОЛНЕН |
+| **6** | Интеграция в solution, Dockerfile, appsettings | 1 час | ✅ Частично (Dockerfile не создан) |
+| **7** | Unit-тесты | 3-4 часа | ❌ НЕ ВЫПОЛНЕН |
+| **8** | Интеграционное тестирование | 2-3 часа | ❌ НЕ ВЫПОЛНЕН |
+| **Итого** | | **25-33 часа** | **~15-18 часов выполнено** |
 
 ---
 
@@ -633,7 +589,7 @@ ENTRYPOINT ["dotnet", "LIM.ConnectionManagerAdapter.dll"]
 
 1. ~~**Связь с менеджментом** — polling HTTP или Rebus-команды?~~ ✅ **Решено: только Rebus**
 2. **Топология RabbitMQ** — хост подписывается на `lim.connector-host` (уже есть в LisAdapter) и публикует в `lim.lis-adapter` (уже есть). Нужно согласовать имена очередей.
-3. **Идентификатор хоста** — генерировать при первом запуске и хранить в JSON?
+3. ~~**Идентификатор хоста** — генерировать при первом запуске и хранить в JSON?~~ ✅ **Решено: генерируется при первом запуске, хранится в LocalConfigStore**
 4. **Атомарность SaveResult + публикация** — если RabbitMQ недоступен, результат теряется? Нужно локальное retry-хранилище.
 5. **Аутентификация ConnectionManagerAdapter** — API key, JWT, mTLS? (в DMZ это критично)
 6. **TTL для idempotency** — 1 час для команд, 24 часа для кэша ответов в адаптере — нормально?

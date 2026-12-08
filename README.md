@@ -10,9 +10,9 @@ Laboratory Infrastructure Management — менеджмент лаборатор
 
 | Проект | Текущая ответственность |
 | --- | --- |
-| `LIM.ApplicationCore` | Модель и сервисы менеджмента оборудования, производителей и клиник |
+| [LIM.ApplicationCore](src/LIM.ApplicationCore/README.md) | Модель и сервисы менеджмента оборудования, производителей и клиник |
 | [LIM.Infrastructure](src/LIM.Infrastructure/README.md) | EF Core/Npgsql, репозиторий, Identity/JWT и инфраструктура менеджмента |
-| `LIM.WebApi` | REST API менеджмента оборудования |
+| [LIM.WebApi](src/LIM.WebApi/README.md) | REST API менеджмента оборудования |
 | [LIM.SharedKernel](src/LIM.SharedKernel/README.md) | Общие интерфейсы, DTO сообщений, перечисления, JSON и настройка Rebus |
 | [LIM.Connector](src/LIM.Connector/README.md) | TCP, ASTM/HL7, профили приборов и обработчики сообщений |
 | [LIM.ConnectorHost](src/LIM.ConnectorHost/README.md) | Запуск коннекторов, локальная конфигурация, долговечный журнал и Outbox |
