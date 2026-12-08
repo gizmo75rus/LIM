@@ -12,13 +12,14 @@
 | --- | --- |
 | `Manufacturer` | Производитель оборудования (например, Sysmex, Beckman Coulter) |
 | `Instrument` | Модель оборудования: производитель, модель, поддерживаемый протокол |
+| `TestCatalog` | Мастер-справочник анализов на уровне модели прибора (`Guid` ключ) |
 | `Consumer` | Клиника / ЛИС: наименование, версия ЛИС |
 | `ConsumerInstrument` | Установленный прибор в клинике: серийный номер, адрес, порт, тип подключения, версия драйвера |
-| `Research` | Исследование (assay), привязанное к прибору |
+| `Research` | Исследование (assay), привязанное к прибору; реализует `IInstrumentTestMapping` |
 | `InstrumentMessage` | Сообщение прибора с направлением и типом |
 | `InstrumentEvent` | Событие прибора с типом и кодом ошибки |
 
-`ConsumerInstrument` наследует `JournaledEntity<Guid>` и хранит стабильный идентификатор установленного прибора (`ConsumerInstrumentId`), который используется как ключ обмена с коннекторами. `Instrument` наследует `BaseEntity<int>` и обозначает модель оборудования; его связь с общим `TestId` (`Guid`) из SharedKernel пока не реализована.
+`ConsumerInstrument` наследует `JournaledEntity<Guid>` и хранит стабильный идентификатор установленного прибора (`ConsumerInstrumentId`), который используется как ключ обмена с коннекторами. `TestCatalog` — мастер-справочник на уровне модели прибора, из него автоматически копируются анализы в `Research` при создании нового прибора. `Research` реализует `IInstrumentTestMapping`, связывая `ConsumerInstrumentId` + `TestId` → `InstrumentTestCode` + `InstrumentAssayNumber`.
 
 ## Сервисы
 
@@ -26,8 +27,9 @@
 | --- | --- | --- |
 | `ManufacturerService` | `IManufacturerService` | CRUD производителей |
 | `InstrumentService` | `IInstrumentService` | CRUD моделей оборудования |
+| `TestCatalogService` | `ITestCatalogService` | CRUD мастер-справочника анализов |
 | `ConsumerService` | `IConsumerService` | CRUD клиник (потребителей) |
-| `ConsumerInstrumentService` | `IConsumerInstrumentService` | CRUD подключённых приборов |
+| `ConsumerInstrumentService` | `IConsumerInstrumentService` | CRUD подключённых приборов, копирование анализов из мастера |
 | `InstrumentMessageService` | `IInstrumentMessageService` | Управление сообщениями приборов |
 
 Сервисы наследуют `AbstractService` и реализуют операции над доменными моделями. Реализации репозиториев находятся в `LIM.Infrastructure.Data`.
@@ -41,6 +43,8 @@
 | `ManufacturerEntry` | Данные создания/обновления производителя |
 | `ManufacturerDetail` | Полная информация о производителе |
 | `InstrumentEntry` | Данные создания/обновления модели |
+| `TestCatalogEntry` | Данные мастер-справочника анализов |
+| `TestCatalogDetail` | Полная информация мастер-справочника анализов |
 | `ConsumerEntry` | Данные создания клиники |
 | `ConsumerDetail` | Полная информация о клинике |
 | `ConsumerInstrumentEntry` | Данные подключения прибора |

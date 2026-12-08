@@ -49,6 +49,16 @@ REST API .NET 8 для менеджмента лабораторного обо�
 | `PUT` | `/api/v1/consumer-instruments/{id}` | Обновить прибор |
 | `DELETE` | `/api/v1/consumer-instruments/{id}` | Отключить прибор |
 
+### Мастер-справочник анализов
+
+| Метод | Путь | Описание |
+| --- | --- | --- |
+| `GET` | `/api/v1/test-catalog/{instrumentId:int}` | Справочник анализов для модели прибора |
+| `GET` | `/api/v1/test-catalog/{id:guid}` | Детали записи справочника |
+| `POST` | `/api/v1/test-catalog` | Создать запись справочника |
+| `PUT` | `/api/v1/test-catalog/{id:guid}` | Обновить запись справочника |
+| `DELETE` | `/api/v1/test-catalog/{id:guid}` | Удалить запись справочника |
+
 ## Аутентификация и авторизация
 
 Аутентификация реализована через JWT-токены. Middleware настраивается через `AddJwtAuthorization` из `LIM.Infrastructure.Identity`. Запросы требуют заголовок `Authorization: Bearer <token>`.

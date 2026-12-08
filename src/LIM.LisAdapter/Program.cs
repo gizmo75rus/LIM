@@ -23,8 +23,6 @@ builder.Services.AddScoped<ReceptionService>();
 builder.Services.AddScoped<AssignmentSnapshotService>();
 builder.Services.AddSingleton<AdapterBus>();
 builder.Services.AddOptions<AdapterApiOptions>().BindConfiguration("AdapterApi")
-    .Validate(o => o.TestMappings.All(m => m.ConsumerInstrumentId != Guid.Empty && m.TestId != Guid.Empty && !string.IsNullOrWhiteSpace(m.InstrumentTestCode)) &&
-        o.TestMappings.GroupBy(m => (m.ConsumerInstrumentId, m.TestId)).All(g => g.Count() == 1), "Некорректные или повторяющиеся сопоставления тестов.")
     .Validate(o => !string.IsNullOrWhiteSpace(o.SourceId), "Требуется SourceId.")
     .Validate(o => o.ApiKey.Length >= 32, "Ключ API должен содержать не менее 32 символов.")
     .Validate(o => o.AllowedInstrumentIds.Length > 0 && o.AllowedInstrumentIds.All(id => id != Guid.Empty),

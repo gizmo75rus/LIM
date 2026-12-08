@@ -30,5 +30,10 @@ public class Instrument : BaseEntity<int>
     /// </summary>
     public HashSet<ConsumerInstrument>? ConsumerDevices { get; set; }
 
+    /// <summary>
+    /// Справочник анализов
+    /// </summary>
+    public HashSet<TestCatalog>? TestCatalogs { get; set; }
+
     public virtual string LookupName => $"{Manufacturer?.Name} {Model}";
 }

@@ -191,9 +191,14 @@ LimsMain.sln
 - **Все disposable-ресурсы** освобождаются (`await using`, `IDisposable`).
 - **NullLogger** — логирование в тестах отключено.
 
+## Правила работы с Git
+- После создания любого нового файла обязательно выполняй `git add <путь_к_файлу>`, чтобы он отслеживался в Git.
+- Не делай `git commit` без явного запроса.
+
 ## Build and run
 
-```powershell
+Команды .NET (одинаково для Windows и Linux):
+```bash
 dotnet restore LimsMain.sln
 dotnet build LimsMain.sln --no-restore
 dotnet test tests/LIM.UnitTests/LIM.UnitTests.csproj --no-restore
@@ -201,11 +206,16 @@ dotnet publish src/LIM.WebApi/LIM.WebApi.csproj -c Release
 ```
 
 Локальное окружение (PostgreSQL, RabbitMQ, Redis):
-
-```powershell
-Copy-Item .env.example .env
-docker compose up -d --wait
-```
+- **Windows (PowerShell + Docker):**
+  ```powershell
+  Copy-Item .env.example .env
+  docker compose up -d --wait
+  ```
+- **Linux (bash + Podman):**
+  ```bash
+  cp .env.example .env
+  podman compose up -d --wait
+  ```
 
 ## Things to watch out for
 
@@ -218,3 +228,10 @@ docker compose up -d --wait
 7. **Outbox/Inbox транзакционность:** запись в БД и публикация/подтверждение сообщения — одна транзакция.
 8. **Идемпотентность:** повторные запросы распознаются по внешнему ID и версии.
 9. **`AppResponce`** — опечатка в названии класса, не исправлять (совпадение с существующим кодом).
+
+## Subagent & Local Server Rules (STRICT)
+The model runs on a remote LAN server (`Strata`) with limited parallel slots. Follow these rules strictly:
+
+1. **MAX 1 SUBAGENT PER TURN:** Never call the `task` tool more than **1 time** in a single response. Execute all subagent tasks strictly one by one.
+2. **Prefer direct tools:** Do NOT spawn a subagent (`task`) to read 1–3 files, search for a function, or run a single command. Use `read`, `grep`, `glob`, or `bash` directly.
+3. **Keep subagent tasks small:** Pass only target file paths and a short objective. Instruct the subagent to return a brief summary without dumping whole files.

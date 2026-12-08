@@ -42,7 +42,16 @@ public sealed class AssignmentSnapshotService(AdapterDbContext db, IOptions<Adap
         var snapshot = new AssignmentSnapshot
         {
             SourceId = api.Value.SourceId, RequestId = request.Id, ConsumerInstrumentId = request.ConsumerInstrumentId, Orders = orders,
-            TestMappings = api.Value.TestMappings.Where(mapping => mapping.ConsumerInstrumentId == request.ConsumerInstrumentId).ToArray()
+            TestMappings = await db.Researchs
+                .Where(r => r.ConsumerInstrumentId == request.ConsumerInstrumentId)
+                .Select(r => new InstrumentTestMappingData
+                {
+                    ConsumerInstrumentId = r.ConsumerInstrumentId,
+                    TestId = r.TestId,
+                    InstrumentTestCode = r.Code ?? string.Empty,
+                    InstrumentAssayNumber = r.Number != null ? r.Number.Value.ToString() : null
+                })
+                .ToListAsync(ct)
         };
         db.Outbox.Add(new OutboxMessage
         {
