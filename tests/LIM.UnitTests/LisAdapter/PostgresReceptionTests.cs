@@ -4,6 +4,7 @@ using LIM.LisAdapter.Persistence;
 using LIM.SharedKernel.Messages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Moq;
 using Rebus.Messages;
@@ -79,7 +80,7 @@ public sealed class PostgresReceptionTests
         foreach (var message in messages)
         {
             await using var db = database.Open();
-            var service = new ReceptionService(db, TimeProvider.System);
+            var service = new ReceptionService(db, TimeProvider.System, NullLogger<ReceptionService>.Instance);
             await service.ReceiveAsync(message, "transport", default);
             await service.ReceiveAsync(message, "transport-retry", default);
         }

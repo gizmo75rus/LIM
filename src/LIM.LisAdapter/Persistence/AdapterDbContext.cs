@@ -22,6 +22,7 @@ public sealed class AdapterDbContext(DbContextOptions<AdapterDbContext> options)
         model.Entity<ReceivedInstrumentEvent>().ToTable("instrument_events").HasKey(e => new { e.Kind, e.Id });
         model.Entity<StoredOrder>().ToTable("orders").HasKey(x => x.Id);
         model.Entity<StoredOrder>().HasIndex(x => new { x.SourceId, x.ConsumerInstrumentId });
+        model.Entity<StoredOrder>().HasIndex(x => new { x.ConsumerInstrumentId, x.Barcode }).IsUnique();
         model.Entity<OrderRevision>().ToTable("order_revisions").HasKey(x => new { x.OrderId, x.Version });
         model.Entity<OutboxMessage>().ToTable("outbox").HasKey(x => x.Id);
         model.Entity<OutboxMessage>().Property(x => x.Sequence).ValueGeneratedOnAdd();
@@ -31,6 +32,8 @@ public sealed class AdapterDbContext(DbContextOptions<AdapterDbContext> options)
         model.Entity<IncomingTransportMessage>().ToTable("incoming_messages").HasKey(x => x.Key);
         model.Entity<ReceivedTestResultEntity>().ToTable("test_results").HasKey(x => x.Cursor);
         model.Entity<ReceivedTestResultEntity>().HasIndex(x => x.Id).IsUnique();
+        model.Entity<ReceivedTestResultEntity>().HasIndex(x => x.OrderId);
+        model.Entity<ReceivedTestResultEntity>().HasIndex(x => x.ResearchId);
         model.Entity<ReceivedQualityControlEntity>().ToTable("quality_control_results").HasKey(x => x.Cursor);
         model.Entity<ReceivedQualityControlEntity>().HasIndex(x => x.Id).IsUnique();
         model.Entity<RawInstrumentDataEntity>().ToTable("raw_data").HasKey(x => x.Id);

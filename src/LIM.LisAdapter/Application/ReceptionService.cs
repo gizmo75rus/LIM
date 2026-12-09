@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LIM.LisAdapter.Application;
 
-public sealed class ReceptionService(AdapterDbContext db, TimeProvider clock)
+public sealed class ReceptionService(AdapterDbContext db, TimeProvider clock, ILogger<ReceptionService> logger)
 {
     public async Task ReceiveAsync(object message, string transportKey, CancellationToken ct)
     {
@@ -55,12 +55,59 @@ public sealed class ReceptionService(AdapterDbContext db, TimeProvider clock)
         switch (message)
         {
             case ReceivedTestResult result:
-                db.TestResults.Add(new ReceivedTestResultEntity
+                var matchedOrder = await db.Orders
+                    .FirstOrDefaultAsync(x => x.ConsumerInstrumentId == result.ConsumerInstrumentId &&
+                        (x.Barcode == result.Barcode || (x.Barcode == null && string.IsNullOrEmpty(result.Barcode))), ct);
+
+                if (matchedOrder is not null)
                 {
-                    Id = id, ConsumerInstrumentId = result.ConsumerInstrumentId, Payload = payload,
-                    StoredAt = now, TransportKey = transportKey,
-                    ProcessingState = result.SchemaVersion == 1 ? "Pending" : "UnsupportedSchema"
-                });
+                    logger.LogInformation("Result matched to order {OrderId} by barcode {Barcode}", matchedOrder.Id, result.Barcode);
+
+                    // Валидация Research-маппинга по InstrumentTestCode
+                    var research = await db.Researchs
+                        .FirstOrDefaultAsync(r => r.ConsumerInstrumentId == result.ConsumerInstrumentId &&
+                            r.Code == result.InstrumentTestCode, ct);
+
+                    if (research is not null)
+                    {
+                        logger.LogInformation("Result matched to Research {ResearchId} by InstrumentTestCode {TestCode}",
+                            research.Id, result.InstrumentTestCode);
+                        db.TestResults.Add(new ReceivedTestResultEntity
+                        {
+                            Id = id, ConsumerInstrumentId = result.ConsumerInstrumentId, Payload = payload,
+                            StoredAt = now, TransportKey = transportKey, OrderId = matchedOrder.Id,
+                            ResearchId = research.Id,
+                            AcceptedByLisAt = now,
+                            ProcessingState = result.SchemaVersion == 1 ? "Accepted" : "UnsupportedSchema"
+                        });
+                    }
+                    else
+                    {
+                        logger.LogWarning("No Research found for InstrumentTestCode '{TestCode}' on instrument {InstrumentId}",
+                            result.InstrumentTestCode, result.ConsumerInstrumentId);
+                        db.TestResults.Add(new ReceivedTestResultEntity
+                        {
+                            Id = id, ConsumerInstrumentId = result.ConsumerInstrumentId, Payload = payload,
+                            StoredAt = now, TransportKey = transportKey, OrderId = matchedOrder.Id,
+                            ResearchId = null,
+                            AcceptedByLisAt = now,
+                            ProcessingState = result.SchemaVersion == 1 ? "Accepted" : "UnsupportedSchema"
+                        });
+                    }
+                }
+                else
+                {
+                    logger.LogWarning("Result not matched to any order by barcode {Barcode} for instrument {InstrumentId}",
+                        result.Barcode, result.ConsumerInstrumentId);
+                    db.TestResults.Add(new ReceivedTestResultEntity
+                    {
+                        Id = id, ConsumerInstrumentId = result.ConsumerInstrumentId, Payload = payload,
+                        StoredAt = now, TransportKey = transportKey, OrderId = null,
+                        AcceptedByLisAt = null,
+                        ProcessingState = result.SchemaVersion == 1 ? "Unmatched" : "UnsupportedSchema"
+                    });
+                }
+
                 break;
             case ReceivedQualityControlResult qc:
                 db.QualityControls.Add(new ReceivedQualityControlEntity

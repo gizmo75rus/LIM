@@ -7,5 +7,6 @@ public sealed class StoredOrder
     public string SourceId { get; set; } = "";
     public int Version { get; set; }
     public bool IsCancelled { get; set; }
+    public string? Barcode { get; set; }
     public string Payload { get; set; } = "";
 }

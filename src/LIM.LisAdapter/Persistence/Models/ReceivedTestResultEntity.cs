@@ -9,5 +9,7 @@ public sealed class ReceivedTestResultEntity
     public string Payload { get; set; } = "";
     public DateTimeOffset StoredAt { get; set; }
     public DateTimeOffset? AcceptedByLisAt { get; set; }
+    public Guid? OrderId { get; set; }
+    public int? ResearchId { get; set; }
     public string ProcessingState { get; set; } = "Pending";
 }

@@ -33,6 +33,25 @@ public sealed class ReceivedResultsController(AdapterDbContext db, IOptions<Adap
         });
     }
 
+    [HttpGet("unmatched")]
+    public async Task<IActionResult> GetUnmatched(long after = 0, int limit = 100, CancellationToken ct = default)
+    {
+        if (after < 0 || limit is < 1 or > 1000) return BadRequest();
+        var instruments = options.Value.AllowedInstrumentIds;
+        var entries = await db.TestResults.AsNoTracking()
+            .Where(x => x.Cursor > after && instruments.Contains(x.ConsumerInstrumentId) && x.OrderId == null)
+            .OrderBy(x => x.Cursor).Take(limit).ToListAsync(ct);
+        return Ok(new
+        {
+            NextCursor = entries.Count == 0 ? after : entries[^1].Cursor,
+            Items = entries.Select(x => new
+            {
+                x.Id, x.Cursor, x.StoredAt, x.ProcessingState, x.ConsumerInstrumentId,
+                Data = JsonSerializer.Deserialize<JsonElement>(x.Payload)
+            })
+        });
+    }
+
     [HttpPost("accept")]
     public async Task<IActionResult> Accept(AcceptResultsRequest request, CancellationToken ct)
     {
