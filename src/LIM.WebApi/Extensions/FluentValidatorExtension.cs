@@ -23,6 +23,13 @@ public static class FluentValidatorExtensions
             .WithMessage(errorMessage);
     }
 
+    public static IRuleBuilder<T, Guid> IsRequired<T>(this IRuleBuilder<T, Guid> ruleBuilder, string errorMessage)
+    {
+        return ruleBuilder
+            .NotEqual(Guid.Empty)
+            .WithMessage(errorMessage);
+    }
+
     public static IRuleBuilder<T,string> IsPhone<T>(this IRuleBuilder<T,string> ruleBuilder,string errorMessage){
         return ruleBuilder
             .Must(x=> string.IsNullOrEmpty(x) || x.IsPhoneString())
