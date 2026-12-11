@@ -1,6 +1,6 @@
 # LIM.WebApi
 
-REST API .NET 8 для менеджмента лабораторного оборудования. Приложение предоставляет CRUD-операции для производителей, моделей оборудования, клиник и подключённых приборов.
+REST API .NET 8 для прототипа менеджмента лабораторного оборудования.
 
 ## Описание
 
@@ -10,58 +10,73 @@ REST API .NET 8 для менеджмента лабораторного обо�
 
 Все эндпоинты находятся в версии `v1` и используют API versioning (`Asp.Versioning`).
 
+### Тесты установленного прибора
+
+`GET /api/v1/instruments/{consumerInstrumentId}/tests` возвращает набор и его
+`version`. `PUT` с `{ "version": "...", "tests": [...] }` заменяет настройки:
+каждая запись содержит `testId`, `name`, `instrumentTestCode`, необязательный
+`instrumentAssayNumber`, `lisTestId`, `misTestId` и `isEnabled`. Тесты должны
+принадлежать мастер-каталогу модели; пропущенные записи отключаются, а не удаляются.
+Изменение со старой версией возвращает 409. Прежние операции изменения отдельных
+`Research` заменены этим API набора.
+
+Для приёма запросов через DMZ секция `TestConfigurationMessaging` задаёт очередь
+менеджера, очередь шлюза, подключение к общему RabbitMQ и exchanges. Ответы на
+повторные сообщения сохраняются вместе с изменением, поэтому повтор команды не
+применяет её второй раз. LisAdapter периодически запрашивает актуальное состояние.
+
 ### Производители
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| `GET` | `/api/v1/manufacturers` | Справочник производителей |
-| `GET` | `/api/v1/manufacturers/{id}` | Детали производителя |
-| `POST` | `/api/v1/manufacturers` | Создать производителя |
-| `PUT` | `/api/v1/manufacturers/{id}` | Обновить производителя |
-| `DELETE` | `/api/v1/manufacturers/{id}` | Удалить производителя |
+| `GET` | `/api/v1/Manufacturer/LookUp` | Справочник производителей |
+| `GET` | `/api/v1/Manufacturer/Detail/{id}` | Детали производителя |
+| `POST` | `/api/v1/Manufacturer/Create` | Создать производителя |
+| `PUT` | `/api/v1/Manufacturer/Rename/{id}` | Переименовать производителя |
+| `DELETE` | `/api/v1/Manufacturer/Delete/{id}` | Удалить производителя |
 
 ### Оборудование
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| `GET` | `/api/v1/instruments` | Справочник моделей оборудования |
-| `GET` | `/api/v1/instruments/{id}` | Детали модели |
-| `POST` | `/api/v1/instruments` | Создать модель |
-| `PUT` | `/api/v1/instruments/{id}` | Обновить модель |
-| `DELETE` | `/api/v1/instruments/{id}` | Удалить модель |
+| `GET` | `/api/v1/Instruments/LookUp` | Справочник моделей оборудования |
+| `GET` | `/api/v1/Instruments/Detail/{id}` | Детали модели |
+| `POST` | `/api/v1/Instruments/Create` | Создать модель |
+| `PUT` | `/api/v1/Instruments/Update/{instrumentId}` | Обновить модель |
+| `DELETE` | `/api/v1/Instruments/Delete/{instrumentId}` | Удалить модель |
 
 ### Клиники (потребители)
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| `GET` | `/api/v1/consumers` | Справочник клиник |
-| `GET` | `/api/v1/consumers/{id}` | Детали клиники |
-| `POST` | `/api/v1/consumers` | Создать клинику |
-| `PUT` | `/api/v1/consumers/{id}` | Переименовать клинику |
-| `DELETE` | `/api/v1/consumers/{id}` | Удалить клинику |
+| `GET` | `/api/v1/Consumers/LookUp` | Справочник клиник |
+| `GET` | `/api/v1/Consumers/Detail/{id}` | Детали клиники |
+| `POST` | `/api/v1/Consumers/Create` | Создать клинику |
+| `PUT` | `/api/v1/Consumers/Rename/{id}` | Переименовать клинику |
+| `DELETE` | `/api/v1/Consumers/Delete/{id}` | Удалить клинику |
 
 ### Приборы
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| `GET` | `/api/v1/consumer-instruments` | Список приборов клиники |
-| `POST` | `/api/v1/consumer-instruments` | Подключить прибор |
-| `PUT` | `/api/v1/consumer-instruments/{id}` | Обновить прибор |
-| `DELETE` | `/api/v1/consumer-instruments/{id}` | Отключить прибор |
+| `GET` | `/api/v1/ConsumerInstrument/Lookup?consumerId={id}` | Список приборов клиники |
+| `POST` | `/api/v1/ConsumerInstrument/AddInstrument` | Добавить прибор |
 
 ### Мастер-справочник анализов
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| `GET` | `/api/v1/test-catalog/{instrumentId:int}` | Справочник анализов для модели прибора |
-| `GET` | `/api/v1/test-catalog/{id:guid}` | Детали записи справочника |
-| `POST` | `/api/v1/test-catalog` | Создать запись справочника |
-| `PUT` | `/api/v1/test-catalog/{id:guid}` | Обновить запись справочника |
-| `DELETE` | `/api/v1/test-catalog/{id:guid}` | Удалить запись справочника |
+| `GET` | `/api/v1/TestCatalog/{instrumentId:int}` | Справочник анализов для модели прибора |
+| `GET` | `/api/v1/TestCatalog/{id:guid}` | Детали записи справочника |
+| `POST` | `/api/v1/TestCatalog` | Создать запись справочника |
+| `PUT` | `/api/v1/TestCatalog/{id:guid}` | Обновить запись справочника |
+| `DELETE` | `/api/v1/TestCatalog/{id:guid}` | Удалить запись справочника |
 
 ## Аутентификация и авторизация
 
-Аутентификация реализована через JWT-токены. Middleware настраивается через `AddJwtAuthorization` из `LIM.Infrastructure.Identity`. Запросы требуют заголовок `Authorization: Bearer <token>`.
+JWT middleware зарегистрирован, но `[Authorize]` у базового контроллера отключён;
+запросы к контроллерам сейчас не требуют токена. Слой аутентификации и авторизации
+находится в разработке и не является готовой защитой прототипа.
 
 ## Валидация
 
@@ -73,7 +88,8 @@ REST API .NET 8 для менеджмента лабораторного обо�
 
 ## Инициализация БД
 
-В режиме Development вызывается `EnsureDbCreated`, который удаляет и заново создаёт базу данных. Этот режим подходит только для отдельной разработческой БД; для production используйте миграции.
+В режиме Development `EnsureDbCreated` удаляет и создаёт БД заново. Используйте
+отдельную разработческую БД. Набора миграций менеджмента в репозитории нет.
 
 ## Сборка и запуск
 

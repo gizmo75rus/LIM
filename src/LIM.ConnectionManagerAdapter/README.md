@@ -4,6 +4,11 @@ REST API .NET 8 для управления ConnectorHost через Rebus/Rabbi
 размещаться в DMZ; сетевой доступ к брокеру и Redis задаётся при развёртывании.
 БД менеджмента и PostgreSQL LisAdapter не подключаются.
 
+Шлюз также пересылает сообщения конфигурации тестов между менеджером и LisAdapter.
+`TestConfigurationManagerQueue` задаёт очередь менеджера, а
+`TestConfigurationAdapterQueue` — основную очередь одного LisAdapter. Менеджер,
+шлюз и адаптер используют общий RabbitMQ, virtual host и exchanges.
+
 ## REST API
 
 | Метод и путь | Поведение |
@@ -66,6 +71,8 @@ ConnectorHost независимо хранит идентичность и за
 | `ApiKey` | Заголовок `X-API-Key`; пустое значение отключает проверку |
 | `RabbitMQConnection` | Брокер, virtual host, exchanges и входящая очередь адаптера |
 | `ConnectorHostQueue` | Очередь назначения команд; по умолчанию `lim.connector-host` |
+| `TestConfigurationManagerQueue` | Очередь запросов менеджера, по умолчанию `lim.management.tests` |
+| `TestConfigurationAdapterQueue` | Очередь ответов одного LisAdapter, по умолчанию `lim.lis-adapter` |
 | `TargetHostId` | ID хоста; `*` предназначен для окружения с одним хостом |
 | `Redis:ConnectionString` | Redis для кэша HTTP-ответов |
 

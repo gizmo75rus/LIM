@@ -10,4 +10,10 @@ public interface IOrderedTest
 
     /// <summary>Идентификатор анализа в справочнике LIM.ApplicationCore.</summary>
     Guid TestId { get; }
+
+    /// <summary>Код анализа, зафиксированный для данной версии назначения.</summary>
+    string? InstrumentTestCode => null;
+
+    /// <summary>Номер assay, зафиксированный для данной версии назначения.</summary>
+    string? InstrumentAssayNumber => null;
 }

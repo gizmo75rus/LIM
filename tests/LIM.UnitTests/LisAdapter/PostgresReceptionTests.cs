@@ -1,3 +1,5 @@
+using System.Text.Json;
+using LIM.LisAdapter.Api;
 using LIM.LisAdapter.Application;
 using LIM.LisAdapter.Messaging;
 using LIM.LisAdapter.Persistence;
@@ -32,6 +34,7 @@ public sealed class PostgresReceptionTests
         var request = OrderValidationTests.ValidRequest();
         await using (var db = database.Open())
         {
+            await SeedConfigurationAsync(db, request.Order);
             var service = new OrderService(db, TimeProvider.System);
             var first = await service.SubmitAsync("lis", request, default);
             var replay = await service.SubmitAsync("lis", request, default);
@@ -53,6 +56,7 @@ public sealed class PostgresReceptionTests
     {
         await using var database = await TestDatabase.CreateAsync();
         var request = OrderValidationTests.ValidRequest();
+        await using (var db = database.Open()) await SeedConfigurationAsync(db, request.Order);
         async Task<OrderReceipt> Submit()
         {
             await using var db = database.Open();
@@ -63,6 +67,90 @@ public sealed class PostgresReceptionTests
         await using var check = database.Open();
         Assert.Equal(1, await check.Outbox.CountAsync());
         Assert.Equal(1, await check.Orders.CountAsync());
+    }
+
+    [AdapterPostgresFact]
+    public async Task Specimen_CalendarMonthAndCrossInstrumentReuse_PreserveIdentityAndAmbiguity()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var initial = OrderValidationTests.ValidRequest();
+        var specimen = initial.Order.Specimen with { CollectedAt = new DateTimeOffset(2026, 1, 31, 10, 0, 0, TimeSpan.FromHours(3)) };
+        initial = initial with { Order = initial.Order with { Specimen = specimen } };
+        var other = initial with { Order = initial.Order with { Id = Guid.NewGuid(), ConsumerInstrumentId = Guid.NewGuid(),
+            Tests = initial.Order.Tests.Select(test => test with { Id = Guid.NewGuid() }).ToArray() } };
+        await using (var db = database.Open())
+        {
+            await SeedConfigurationAsync(db, initial.Order);
+            await SeedConfigurationAsync(db, other.Order);
+            var service = new OrderService(db, TimeProvider.System);
+            await service.SubmitAsync("lis", initial, default);
+            await service.SubmitAsync("lis", other, default);
+            Assert.Equal(1, await db.Specimens.CountAsync());
+            Assert.Single(await db.Orders.Select(x => x.SpecimenId).Distinct().ToListAsync());
+            var overlap = initial with { Order = initial.Order with { Id = Guid.NewGuid(),
+                Specimen = specimen with { CollectedAt = specimen.CollectedAt!.Value.AddMonths(1).AddSeconds(-1) } } };
+            await Assert.ThrowsAsync<OrderConflictException>(() => service.SubmitAsync("lis", overlap, default));
+        }
+        await using (var db = database.Open())
+        {
+            var service = new OrderService(db, TimeProvider.System);
+            await service.SubmitAsync("lis", initial with { Version = 2, IsCompleted = true }, default);
+            var next = initial with { Order = initial.Order with { Id = Guid.NewGuid(),
+                Specimen = specimen with { CollectedAt = specimen.CollectedAt!.Value.AddMonths(1) },
+                Tests = initial.Order.Tests.Select(test => test with { Id = Guid.NewGuid() }).ToArray() } };
+            await service.SubmitAsync("lis", next, default);
+            Assert.Equal(2, await db.Specimens.CountAsync());
+            var result = new ReceivedTestResult { Id = Guid.NewGuid(), ConsumerInstrumentId = initial.Order.ConsumerInstrumentId,
+                Barcode = specimen.Barcode, InstrumentTestCode = "GLU" };
+            var reception = new ReceptionService(db, TimeProvider.System, NullLogger<ReceptionService>.Instance);
+            await reception.ReceiveAsync(result, "transport", default);
+            var received = await db.TestResults.SingleAsync();
+            Assert.Equal("AmbiguousAssignment", received.MatchReason);
+            Assert.Null(received.OrderId);
+            var outcome = await reception.MatchManuallyAsync(result.Id,
+                new ManualResultMatchRequest(next.Order.Id, 1, next.Order.Tests[0].Id), new[] { initial.Order.ConsumerInstrumentId }, default);
+            Assert.Equal("Matched", outcome);
+            Assert.Equal(next.Order.Id, received.OrderId);
+            Assert.Equal(2, await db.ResultMatchChanges.CountAsync());
+        }
+    }
+
+    [AdapterPostgresFact]
+    public async Task Order_ReplayAfterMappingChange_RetainsOriginalCodesAndFingerprint()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var request = OrderValidationTests.ValidRequest();
+        await using var db = database.Open();
+        await SeedConfigurationAsync(db, request.Order);
+        var service = new OrderService(db, TimeProvider.System);
+        var first = await service.SubmitAsync("lis", request, default);
+        var configRow = await db.TestConfigurations.SingleAsync();
+        var config = JsonSerializer.Deserialize<InstrumentTestConfiguration>(configRow.Payload, JsonDefaults.Options)!;
+        configRow.Payload = JsonSerializer.Serialize(config with
+        {
+            Version = Guid.NewGuid(), Tests = config.Tests.Select(test => test with { InstrumentTestCode = "NEW" }).ToArray()
+        }, JsonDefaults.Options);
+        await db.SaveChangesAsync();
+
+        var replay = await service.SubmitAsync("lis", request, default);
+        var stored = JsonSerializer.Deserialize<OrderData>((await db.Orders.SingleAsync()).Payload, JsonDefaults.Options)!;
+        Assert.True(replay.IsReplay);
+        Assert.Equal(first.EventId, replay.EventId);
+        Assert.Equal("GLU", stored.Tests[0].InstrumentTestCode);
+        Assert.Equal("BIO-001", stored.Tests[0].LisTestId);
+        Assert.Equal(config.Version, stored.TestConfigurationVersion);
+    }
+
+    private static async Task SeedConfigurationAsync(AdapterDbContext db, OrderData order)
+    {
+        var config = new InstrumentTestConfiguration(order.ConsumerInstrumentId, Guid.NewGuid(), order.Tests.Select(test =>
+            new InstrumentTestConfigurationItem(test.TestId, "Glucose", "GLU", 1, "BIO-001", null, true)).ToArray());
+        db.TestConfigurations.Add(new StoredTestConfiguration
+        {
+            ConsumerInstrumentId = order.ConsumerInstrumentId, RequestSequence = 1,
+            Payload = JsonSerializer.Serialize(config, JsonDefaults.Options)
+        });
+        await db.SaveChangesAsync();
     }
 
     [AdapterPostgresFact]

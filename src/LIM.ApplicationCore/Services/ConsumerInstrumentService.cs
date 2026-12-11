@@ -33,6 +33,10 @@ public class ConsumerInstrumentService : AbstractService, IConsumerInstrumentSer
         if(!await _repository.Record<Instrument>().AnyAsync(x=>x.Id == instrumentId, _cts.Token))
             throw CommonException.NotFound;
 
+        var masterResearchs = await _repository.Record<TestCatalog>()
+            .Where(tc => tc.InstrumentId == instrumentId)
+            .ToListAsync(_cts.Token);
+
         var consumerInstrument = new ConsumerInstrument()
         {
             ConsumerId = consumerId,
@@ -41,6 +45,16 @@ public class ConsumerInstrumentService : AbstractService, IConsumerInstrumentSer
             HostAddress = hostAddress,
             DriverVersion = driverVersion,
             Port = port,
+            Researchs = masterResearchs.Select(tc => new Research
+            {
+                TestId = tc.Id,
+                Name = tc.Name,
+                LisTestId = tc.LisTestId,
+                MisTestId = tc.MisTestId,
+                Code = tc.Code,
+                Number = tc.Number,
+                IsEnabled = !string.IsNullOrWhiteSpace(tc.Code)
+            }).ToHashSet()
         };
         
         if(1 < await _repository.AddAsync(consumerInstrument, _cts.Token))
@@ -54,8 +68,6 @@ public class ConsumerInstrumentService : AbstractService, IConsumerInstrumentSer
             .ThenInclude(x => x.Manufacturer)
             .Where(x=> x.Id == consumerInstrument.Id)
             .FirstOrDefaultAsync(_cts.Token) ?? throw CommonException.FailedToSaveObject;
-        
-        await CopyResearchsFromMasterAsync(consumerInstrument.Id, instrumentId, _cts.Token);
         
         return ConsumerInstrumentEntry.Map(consumerInstrument);
     }

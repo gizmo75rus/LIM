@@ -1,4 +1,5 @@
 using LIM.SharedKernel.Rebus;
+using System.Text.Json.Serialization;
 
 namespace LIM.SharedKernel.Messages;
 
@@ -10,6 +11,8 @@ public sealed class OrderChanged : RebusMessage
     public required string SourceId { get; set; }
     public int Version { get; set; }
     public bool IsCancelled { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsCompleted { get; set; }
     public DateTimeOffset ChangedAt { get; set; }
     public required OrderData Order { get; set; }
 }

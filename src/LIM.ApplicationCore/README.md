@@ -21,6 +21,12 @@
 
 `ConsumerInstrument` наследует `JournaledEntity<Guid>` и хранит стабильный идентификатор установленного прибора (`ConsumerInstrumentId`), который используется как ключ обмена с коннекторами. `TestCatalog` — мастер-справочник на уровне модели прибора, из него автоматически копируются анализы в `Research` при создании нового прибора. `Research` реализует `IInstrumentTestMapping`, связывая `ConsumerInstrumentId` + `TestId` → `InstrumentTestCode` + `InstrumentAssayNumber`.
 
+Копирование выполняется вместе с созданием прибора; записи без кода создаются
+отключёнными. `Research.IsEnabled` определяет доступность теста, а
+`ConsumerInstrument.TestConfigurationVersion` используется для контроля изменений
+полного набора через API менеджмента. Поля `LisTestId` и `MisTestId` — внешние
+идентификаторы, отдельные от кода прибора.
+
 ## Сервисы
 
 | Сервис | Интерфейс | Ответственность |
@@ -29,7 +35,8 @@
 | `InstrumentService` | `IInstrumentService` | CRUD моделей оборудования |
 | `TestCatalogService` | `ITestCatalogService` | CRUD мастер-справочника анализов |
 | `ConsumerService` | `IConsumerService` | CRUD клиник (потребителей) |
-| `ConsumerInstrumentService` | `IConsumerInstrumentService` | CRUD подключённых приборов, копирование анализов из мастера |
+| `ConsumerInstrumentService` | `IConsumerInstrumentService` | Создание и список подключённых приборов, копирование анализов из мастера |
+| `ResearchService` | `IResearchService` | Справочник и операции над исследованиями прибора |
 | `InstrumentMessageService` | `IInstrumentMessageService` | Управление сообщениями приборов |
 
 Сервисы наследуют `AbstractService` и реализуют операции над доменными моделями. Реализации репозиториев находятся в `LIM.Infrastructure.Data`.

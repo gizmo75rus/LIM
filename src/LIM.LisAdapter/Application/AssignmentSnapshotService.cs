@@ -36,22 +36,26 @@ public sealed class AssignmentSnapshotService(AdapterDbContext db, IOptions<Adap
             order.ConsumerInstrumentId == request.ConsumerInstrumentId).ToListAsync(ct);
         var orders = stored.Select(order => new OrderChanged
         {
-            Id = order.Id, SourceId = order.SourceId, Version = order.Version, IsCancelled = order.IsCancelled,
+            Id = order.Id, SourceId = order.SourceId, Version = order.Version, IsCancelled = order.IsCancelled, IsCompleted = order.IsCompleted,
             Order = JsonSerializer.Deserialize<OrderData>(order.Payload, JsonDefaults.Options)!
         }).Where(order => order.Order.ConsumerInstrumentId == request.ConsumerInstrumentId).ToArray();
+        var storedConfiguration = await db.TestConfigurations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ConsumerInstrumentId == request.ConsumerInstrumentId, ct)
+            ?? throw new InvalidOperationException("Конфигурация тестов ещё не получена от менеджера.");
+        var testConfiguration = JsonSerializer.Deserialize<InstrumentTestConfiguration>(storedConfiguration.Payload, JsonDefaults.Options)
+            ?? throw new InvalidOperationException("Некорректная локальная конфигурация тестов.");
         var snapshot = new AssignmentSnapshot
         {
             SourceId = api.Value.SourceId, RequestId = request.Id, ConsumerInstrumentId = request.ConsumerInstrumentId, Orders = orders,
-            TestMappings = await db.Researchs
-                .Where(r => r.ConsumerInstrumentId == request.ConsumerInstrumentId)
+            TestMappings = testConfiguration.Tests.Where(r => r.IsEnabled)
                 .Select(r => new InstrumentTestMappingData
                 {
-                    ConsumerInstrumentId = r.ConsumerInstrumentId,
+                    ConsumerInstrumentId = request.ConsumerInstrumentId,
                     TestId = r.TestId,
-                    InstrumentTestCode = r.Code ?? string.Empty,
-                    InstrumentAssayNumber = r.Number != null ? r.Number.Value.ToString() : null
+                    InstrumentTestCode = r.InstrumentTestCode ?? string.Empty,
+                    InstrumentAssayNumber = r.InstrumentAssayNumber?.ToString()
                 })
-                .ToListAsync(ct)
+                .ToList()
         };
         db.Outbox.Add(new OutboxMessage
         {

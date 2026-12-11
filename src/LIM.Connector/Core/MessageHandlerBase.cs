@@ -99,7 +99,12 @@ public abstract class MessageHandlerBase : IMessageHandler
                 throw new InvalidOperationException("The assignment does not match the instrument or requested barcode.");
             var tests = order.Tests.Select(test =>
             {
-                var mapping = response.TestMappings.SingleOrDefault(m => m.ConsumerInstrumentId == ConsumerInstrumentId && m.TestId == test.TestId);
+                if (order is OrderData { TestConfigurationVersion: not null } && string.IsNullOrWhiteSpace(test.InstrumentTestCode))
+                    throw new InvalidOperationException($"Frozen instrument code is missing for test {test.TestId}.");
+                var mapping = !string.IsNullOrWhiteSpace(test.InstrumentTestCode)
+                    ? new InstrumentTestMappingData { ConsumerInstrumentId = ConsumerInstrumentId, TestId = test.TestId,
+                        InstrumentTestCode = test.InstrumentTestCode, InstrumentAssayNumber = test.InstrumentAssayNumber }
+                    : response.TestMappings.SingleOrDefault(m => m.ConsumerInstrumentId == ConsumerInstrumentId && m.TestId == test.TestId);
                 if (mapping == null || string.IsNullOrWhiteSpace(mapping.InstrumentTestCode))
                     throw new InvalidOperationException($"No instrument code configured for test {test.TestId}.");
                 if (new[] { mapping.InstrumentTestCode, mapping.InstrumentAssayNumber }.Any(value =>

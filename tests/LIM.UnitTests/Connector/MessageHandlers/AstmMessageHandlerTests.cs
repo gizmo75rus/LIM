@@ -12,6 +12,32 @@ namespace LIM.UnitTests.Connector.MessageHandlers;
 public sealed class AstmMessageHandlerTests
 {
     [Fact]
+    public async Task Receive_SaphirQuery_UsesAssignmentCodeInsteadOfUpdatedMapping()
+    {
+        var host = new TestHost();
+        var data = new Mock<IInstrumentDataService>(MockBehavior.Strict);
+        var fixture = TestAssignments.Create(ConsumerInstrumentIds.Primary, "232000", tests: new[] { ("1", "NEW") });
+        var order = fixture.Orders[0] with
+        {
+            TestConfigurationVersion = Guid.NewGuid(),
+            Tests = new[] { fixture.Orders[0].Tests[0] with { InstrumentTestCode = "OLD", InstrumentAssayNumber = "42" } }
+        };
+        data.Setup(service => service.SaveMessageAsync(It.IsAny<IReceivedInstrumentMessage>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(service => service.SaveRecordAsync(It.IsAny<IProtocolRecord>(), It.IsAny<CancellationToken>())).ReturnsAsync(AcceptanceStatus.Accepted);
+        data.Setup(service => service.GetOrdersAsync(ConsumerInstrumentIds.Primary, "232000", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(fixture with { Orders = new[] { order } });
+        await using var handler = new Saphir400MessageHandler(host, NullLogger<Saphir400MessageHandler>.Instance,
+            new InstrumentOptions { ConsumerInstrumentId = ConsumerInstrumentIds.Primary }, data.Object);
+
+        host.Receive(MessageFixtures.Read("saphir-query.astm"));
+        host.Complete();
+        await handler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Contains(host.Sent, value => value.StartsWith("O|1|232000|0|^^^42^OLD^0|"));
+        Assert.DoesNotContain(host.Sent, value => value.Contains("NEW"));
+        data.VerifyAll();
+    }
+    [Fact]
     public async Task Receive_SaphirQueryAcrossChunks_ReturnsRequestedTestsAfterEot()
     {
         // Arrange

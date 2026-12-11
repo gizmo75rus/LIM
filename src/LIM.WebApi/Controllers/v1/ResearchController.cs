@@ -34,42 +34,4 @@ public class ResearchController : BaseController
         return Ok(AppResponce<ResearchDetail>.Ok(detail));
     }
 
-    [HttpPost]
-    [ProducesResponseType(typeof(AppResponce<ResearchEntry>), 200)]
-    public async Task<IActionResult> Create([FromBody] CreateResearchRequest request)
-    {
-        var entry = await _service.Create(
-            request.ConsumerInstrumentId,
-            request.TestId,
-            request.Name,
-            request.LisTestId,
-            request.MisTestId,
-            request.Code,
-            request.Number);
-        return Ok(AppResponce<ResearchEntry>.Ok(entry));
-    }
-
-    [HttpPut("{id:int}")]
-    [ProducesResponseType(typeof(AppResponce), 200)]
-    public async Task<IActionResult> Update(
-        [FromRoute] int id,
-        [FromBody] ModifyResearchRequest request)
-    {
-        await _service.Update(
-            id,
-            request.Name,
-            request.LisTestId,
-            request.MisTestId,
-            request.Code,
-            request.Number);
-        return Ok(AppResponce.Ok());
-    }
-
-    [HttpDelete("{id:int}")]
-    [ProducesResponseType(typeof(AppResponce), 200)]
-    public async Task<IActionResult> Delete([FromRoute] int id)
-    {
-        await _service.Delete(id);
-        return Ok(AppResponce.Ok());
-    }
 }

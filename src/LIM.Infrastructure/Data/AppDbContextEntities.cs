@@ -12,4 +12,5 @@ public partial class AppDbContext
     public DbSet<Manufacturer> Manufacturers => Set<Manufacturer>();
     public DbSet<Research> Researches => Set<Research>();
     public DbSet<TestCatalog> TestCatalogs => Set<TestCatalog>();
+    public DbSet<TestConfigurationReceipt> TestConfigurationReceipts => Set<TestConfigurationReceipt>();
 }

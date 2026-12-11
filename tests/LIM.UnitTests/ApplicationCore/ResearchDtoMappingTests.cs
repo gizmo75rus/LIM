@@ -98,7 +98,7 @@ public sealed class ResearchDtoMappingTests
         // Assert
         Assert.Equal(id, detail.Id);
         Assert.Equal(consumerInstrumentId, detail.ConsumerInstrumentId);
-        Assert.Equal("Lab-001", detail.ConsumerInstrumentName);
+        Assert.Equal("Consumer: 'Lab', Instrument:' Lab-001', endpoint: ':0'", detail.ConsumerInstrumentName);
         Assert.Equal(testId, detail.TestId);
         Assert.Equal("Glucose Master", detail.TestName);
         Assert.Equal("Glucose", detail.Name);

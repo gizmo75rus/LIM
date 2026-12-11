@@ -9,6 +9,8 @@ public class ConnectionManagerOptions
     public string ApiKey { get; set; } = "";
     public string ConnectorHostQueue { get; set; } = "lim.connector-host";
     public string TargetHostId { get; set; } = "*";
+    public string TestConfigurationManagerQueue { get; set; } = "lim.management.tests";
+    public string TestConfigurationAdapterQueue { get; set; } = "lim.lis-adapter";
 }
 
 /// <summary>

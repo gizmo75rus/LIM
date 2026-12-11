@@ -70,6 +70,8 @@ public partial class AppDbContext : DbContext
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        modelBuilder.Entity<LIM.ApplicationCore.Models.ConsumerInstrument>()
+            .Property(x => x.TestConfigurationVersion).IsConcurrencyToken();
 
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {

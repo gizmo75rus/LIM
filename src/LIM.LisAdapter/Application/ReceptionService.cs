@@ -4,11 +4,14 @@ using System.Text.Json;
 using LIM.LisAdapter.Persistence;
 using LIM.SharedKernel.Messages;
 using LIM.SharedKernel.Contracts;
+using LIM.LisAdapter.Api;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace LIM.LisAdapter.Application;
 
-public sealed class ReceptionService(AdapterDbContext db, TimeProvider clock, ILogger<ReceptionService> logger)
+public sealed class ReceptionService(AdapterDbContext db, TimeProvider clock, ILogger<ReceptionService> logger,
+    IOptions<AdapterApiOptions>? api = null)
 {
     public async Task ReceiveAsync(object message, string transportKey, CancellationToken ct)
     {
@@ -55,58 +58,14 @@ public sealed class ReceptionService(AdapterDbContext db, TimeProvider clock, IL
         switch (message)
         {
             case ReceivedTestResult result:
-                var matchedOrder = await db.Orders
-                    .FirstOrDefaultAsync(x => x.ConsumerInstrumentId == result.ConsumerInstrumentId &&
-                        (x.Barcode == result.Barcode || (x.Barcode == null && string.IsNullOrEmpty(result.Barcode))), ct);
-
-                if (matchedOrder is not null)
+                var entity = new ReceivedTestResultEntity
                 {
-                    logger.LogInformation("Result matched to order {OrderId} by barcode {Barcode}", matchedOrder.Id, result.Barcode);
-
-                    // Валидация Research-маппинга по InstrumentTestCode
-                    var research = await db.Researchs
-                        .FirstOrDefaultAsync(r => r.ConsumerInstrumentId == result.ConsumerInstrumentId &&
-                            r.Code == result.InstrumentTestCode, ct);
-
-                    if (research is not null)
-                    {
-                        logger.LogInformation("Result matched to Research {ResearchId} by InstrumentTestCode {TestCode}",
-                            research.Id, result.InstrumentTestCode);
-                        db.TestResults.Add(new ReceivedTestResultEntity
-                        {
-                            Id = id, ConsumerInstrumentId = result.ConsumerInstrumentId, Payload = payload,
-                            StoredAt = now, TransportKey = transportKey, OrderId = matchedOrder.Id,
-                            ResearchId = research.Id,
-                            AcceptedByLisAt = now,
-                            ProcessingState = result.SchemaVersion == 1 ? "Accepted" : "UnsupportedSchema"
-                        });
-                    }
-                    else
-                    {
-                        logger.LogWarning("No Research found for InstrumentTestCode '{TestCode}' on instrument {InstrumentId}",
-                            result.InstrumentTestCode, result.ConsumerInstrumentId);
-                        db.TestResults.Add(new ReceivedTestResultEntity
-                        {
-                            Id = id, ConsumerInstrumentId = result.ConsumerInstrumentId, Payload = payload,
-                            StoredAt = now, TransportKey = transportKey, OrderId = matchedOrder.Id,
-                            ResearchId = null,
-                            AcceptedByLisAt = now,
-                            ProcessingState = result.SchemaVersion == 1 ? "Accepted" : "UnsupportedSchema"
-                        });
-                    }
-                }
-                else
-                {
-                    logger.LogWarning("Result not matched to any order by barcode {Barcode} for instrument {InstrumentId}",
-                        result.Barcode, result.ConsumerInstrumentId);
-                    db.TestResults.Add(new ReceivedTestResultEntity
-                    {
-                        Id = id, ConsumerInstrumentId = result.ConsumerInstrumentId, Payload = payload,
-                        StoredAt = now, TransportKey = transportKey, OrderId = null,
-                        AcceptedByLisAt = null,
-                        ProcessingState = result.SchemaVersion == 1 ? "Unmatched" : "UnsupportedSchema"
-                    });
-                }
+                    Id = id, ConsumerInstrumentId = result.ConsumerInstrumentId, Payload = payload,
+                    StoredAt = now, TransportKey = transportKey
+                };
+                await MatchResultAsync(entity, result, ct);
+                db.TestResults.Add(entity);
+                AddMatchChange(entity);
 
                 break;
             case ReceivedQualityControlResult qc:
@@ -147,6 +106,121 @@ public sealed class ReceptionService(AdapterDbContext db, TimeProvider clock, IL
         db.Inbox.Add(new InboxMessage { Key = key, Fingerprint = hash, StoredAt = now });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    public async Task<bool> RematchAsync(Guid resultId, IReadOnlyList<Guid> allowedInstruments, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await DatabaseLock.AcquireAsync(db, "reception-feed", ct);
+        var entity = await db.TestResults.SingleOrDefaultAsync(x => x.Id == resultId && allowedInstruments.Contains(x.ConsumerInstrumentId), ct);
+        if (entity is null) return false;
+        if (entity.ProcessingState == "Matched" || entity.ProcessingState == "UnsupportedSchema")
+        {
+            await transaction.CommitAsync(ct);
+            return true;
+        }
+        var result = JsonSerializer.Deserialize<ReceivedTestResult>(entity.Payload, JsonDefaults.Options)
+            ?? throw new InvalidOperationException("Некорректные сохранённые данные результата.");
+        var previousState = entity.ProcessingState;
+        var previousReason = entity.MatchReason;
+        await MatchResultAsync(entity, result, ct);
+        if (previousState != entity.ProcessingState || previousReason != entity.MatchReason)
+            AddMatchChange(entity);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    public async Task<string> MatchManuallyAsync(Guid resultId, ManualResultMatchRequest request,
+        IReadOnlyList<Guid> allowedInstruments, CancellationToken ct)
+    {
+        if (request.OrderId == Guid.Empty || request.OrderVersion < 1 || request.OrderedTestId == Guid.Empty) return "Invalid";
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await DatabaseLock.AcquireAsync(db, "reception-feed", ct);
+        var entity = await db.TestResults.SingleOrDefaultAsync(x => x.Id == resultId && allowedInstruments.Contains(x.ConsumerInstrumentId), ct);
+        if (entity is null) return "NotFound";
+        if (entity.ProcessingState == "Matched")
+            return entity.OrderId == request.OrderId && entity.OrderVersion == request.OrderVersion && entity.OrderedTestId == request.OrderedTestId
+                ? "Matched" : "Conflict";
+        if (entity.ProcessingState == "UnsupportedSchema") return "Conflict";
+        await DatabaseLock.AcquireAsync(db, $"instrument-orders:{entity.ConsumerInstrumentId}", ct);
+        var source = api?.Value.SourceId;
+        var revision = await db.OrderRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.OrderId == request.OrderId &&
+            x.Version == request.OrderVersion && x.ConsumerInstrumentId == entity.ConsumerInstrumentId &&
+            (source == null || x.SourceId == source), ct);
+        if (revision is null || revision.IsCancelled || revision.IsCompleted || string.IsNullOrEmpty(revision.Payload)) return "Invalid";
+        var order = JsonSerializer.Deserialize<OrderData>(revision.Payload, JsonDefaults.Options);
+        var result = JsonSerializer.Deserialize<ReceivedTestResult>(entity.Payload, JsonDefaults.Options);
+        var test = order?.Tests.SingleOrDefault(x => x.Id == request.OrderedTestId);
+        if (order is null || result is null || test is null || order.TestConfigurationVersion is null ||
+            string.IsNullOrWhiteSpace(result.Barcode) || order.Specimen.Barcode != result.Barcode ||
+            string.IsNullOrWhiteSpace(result.InstrumentTestCode) || test.InstrumentTestCode != result.InstrumentTestCode)
+            return "Invalid";
+        entity.OrderId = revision.OrderId;
+        entity.SpecimenId = revision.SpecimenId;
+        entity.OrderVersion = revision.Version;
+        entity.OrderedTestId = test.Id;
+        entity.TestId = test.TestId;
+        entity.LisTestId = test.LisTestId;
+        entity.ProcessingState = "Matched";
+        entity.MatchReason = "ManuallyMatched";
+        AddMatchChange(entity);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return "Matched";
+    }
+
+    private void AddMatchChange(ReceivedTestResultEntity entity) => db.ResultMatchChanges.Add(new ResultMatchChange
+    {
+        ResultId = entity.Id, ConsumerInstrumentId = entity.ConsumerInstrumentId, ChangedAt = clock.GetUtcNow(),
+        ProcessingState = entity.ProcessingState, MatchReason = entity.MatchReason, OrderId = entity.OrderId,
+        SpecimenId = entity.SpecimenId, OrderVersion = entity.OrderVersion, OrderedTestId = entity.OrderedTestId, TestId = entity.TestId, LisTestId = entity.LisTestId
+    });
+
+    private async Task MatchResultAsync(ReceivedTestResultEntity entity, ReceivedTestResult result, CancellationToken ct)
+    {
+        if (result.SchemaVersion != 1) { entity.ProcessingState = "UnsupportedSchema"; entity.MatchReason = "UnsupportedSchema"; return; }
+        entity.ProcessingState = "Unmatched";
+        if (string.IsNullOrWhiteSpace(result.Barcode)) { entity.MatchReason = "MissingBarcode"; return; }
+        if (string.IsNullOrWhiteSpace(result.InstrumentTestCode)) { entity.MatchReason = "MissingInstrumentTestCode"; return; }
+
+        await DatabaseLock.AcquireAsync(db, $"instrument-orders:{result.ConsumerInstrumentId}", ct);
+        var source = api?.Value.SourceId;
+        var revisions = await db.OrderRevisions.AsNoTracking().Where(x => x.ConsumerInstrumentId == result.ConsumerInstrumentId &&
+            x.Barcode == result.Barcode && (source == null || x.SourceId == source)).ToListAsync(ct);
+        var orderIds = revisions.Select(x => x.OrderId).Distinct().ToArray();
+        var orders = await db.Orders.AsNoTracking().Where(x => orderIds.Contains(x.Id)).ToListAsync(ct);
+        var candidates = new List<(StoredOrder Order, OrderRevision Revision, OrderedTestData Test)>();
+        var barcodeFound = false;
+        var missingHistory = revisions.Any(x => string.IsNullOrEmpty(x.Payload)) ||
+            await db.Orders.AsNoTracking().AnyAsync(x => x.ConsumerInstrumentId == result.ConsumerInstrumentId && x.Barcode == result.Barcode &&
+                (source == null || x.SourceId == source) && !orderIds.Contains(x.Id), ct);
+        foreach (var revision in revisions.Where(x => !x.IsCancelled && !x.IsCompleted && !string.IsNullOrEmpty(x.Payload)))
+        {
+            var order = JsonSerializer.Deserialize<OrderData>(revision.Payload, JsonDefaults.Options);
+            if (order?.Specimen.Barcode != result.Barcode) continue;
+            barcodeFound = true;
+            if (order.TestConfigurationVersion is null) { missingHistory = true; continue; }
+            var owner = orders.Single(x => x.Id == revision.OrderId);
+            foreach (var test in order.Tests.Where(x => x.InstrumentTestCode == result.InstrumentTestCode))
+                candidates.Add((owner, revision, test));
+        }
+        if (missingHistory) { entity.MatchReason = "MissingMappingHistory"; return; }
+        if (candidates.Count == 0) { entity.MatchReason = barcodeFound ? "TestNotAssigned" : "OrderNotFound"; return; }
+        if (candidates.Count > 1) { entity.MatchReason = "AmbiguousAssignment"; return; }
+        var match = candidates[0];
+        if (match.Order.IsCancelled) { entity.MatchReason = "OrderCancelled"; return; }
+        if (match.Order.IsCompleted) { entity.MatchReason = "OrderCompleted"; return; }
+        if (match.Order.Version != match.Revision.Version) { entity.MatchReason = "SupersededOrderVersion"; return; }
+        entity.OrderId = match.Order.Id;
+        entity.SpecimenId = match.Revision.SpecimenId;
+        entity.OrderVersion = match.Revision.Version;
+        entity.OrderedTestId = match.Test.Id;
+        entity.TestId = match.Test.TestId;
+        entity.LisTestId = match.Test.LisTestId;
+        entity.ProcessingState = "Matched";
+        entity.MatchReason = null;
+        logger.LogInformation("Result {ResultId} matched to assignment {OrderedTestId} of order {OrderId}", entity.Id, entity.OrderedTestId, entity.OrderId);
     }
 
     private async Task<string?> GetStoredPayloadAsync(string kind, Guid id, CancellationToken ct)

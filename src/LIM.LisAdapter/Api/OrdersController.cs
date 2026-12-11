@@ -27,6 +27,11 @@ public sealed class OrdersController(OrderService orders, AdapterDbContext db,
         {
             return Conflict(new ProblemDetails { Title = "Конфликт версии задания", Detail = exception.Message });
         }
+        catch (OrderMappingException exception)
+        {
+            return StatusCode(exception.Unavailable ? 503 : 422,
+                new ProblemDetails { Title = "Не удалось сопоставить тест задания", Detail = exception.Message });
+        }
     }
 
     [HttpGet("{id:guid}")]
@@ -38,6 +43,6 @@ public sealed class OrdersController(OrderService orders, AdapterDbContext db,
         if (entry is null) return NotFound();
         var order = JsonSerializer.Deserialize<SharedKernel.Messages.OrderData>(entry.Payload, JsonDefaults.Options)!;
         if (!instruments.Contains(order.ConsumerInstrumentId)) return NotFound();
-        return Ok(new { entry.Version, entry.IsCancelled, Order = order });
+        return Ok(new { entry.Version, entry.IsCancelled, entry.IsCompleted, Order = order });
     }
 }

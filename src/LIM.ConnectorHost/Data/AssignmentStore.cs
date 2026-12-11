@@ -35,7 +35,7 @@ public sealed class AssignmentStore(InstrumentJournal journal, Lazy<Task<IConnec
             return new OrderQueryResult
             {
                 IsReady = state.IsReady,
-                Orders = state.Orders.Where(o => !o.IsCancelled && (barcode == null || o.Order.Specimen.Barcode == barcode))
+                Orders = state.Orders.Where(o => !o.IsCancelled && !o.IsCompleted && (barcode == null || o.Order.Specimen.Barcode == barcode))
                     .Select(o => o.Order).ToArray(), TestMappings = state.Mappings
             };
         }
@@ -69,7 +69,7 @@ public sealed class AssignmentStore(InstrumentJournal journal, Lazy<Task<IConnec
 
     public async Task ApplyAsync(OrderChanged change, CancellationToken ct = default)
     {
-        if (change.SchemaVersion != 1 || OrderContractValidation.Validate(change.Order).Count > 0 || change.Version < 1 || change.SourceId != options.LisSourceId)
+        if (change.SchemaVersion != 1 || change.IsCancelled && change.IsCompleted || OrderContractValidation.Validate(change.Order).Count > 0 || change.Version < 1 || change.SourceId != options.LisSourceId)
             throw new InvalidOperationException("Invalid assignment change.");
         await _gate.WaitAsync(ct);
         try
@@ -82,7 +82,8 @@ public sealed class AssignmentStore(InstrumentJournal journal, Lazy<Task<IConnec
                 if (old.Version > change.Version) return;
                 if (old.Version == change.Version)
                 {
-                    if (JsonSerializer.Serialize(old.Order, LimJson.Options) != JsonSerializer.Serialize(change.Order, LimJson.Options) || old.IsCancelled != change.IsCancelled)
+                    if (JsonSerializer.Serialize(old.Order, LimJson.Options) != JsonSerializer.Serialize(change.Order, LimJson.Options) ||
+                        old.IsCancelled != change.IsCancelled || old.IsCompleted != change.IsCompleted)
                         throw new InvalidOperationException("Conflicting assignment revision.");
                     return;
                 }
@@ -98,7 +99,7 @@ public sealed class AssignmentStore(InstrumentJournal journal, Lazy<Task<IConnec
     public async Task ApplyAsync(AssignmentSnapshot snapshot, CancellationToken ct = default)
     {
         if (snapshot.SchemaVersion != 1 || snapshot.SourceId != options.LisSourceId || snapshot.ConsumerInstrumentId == Guid.Empty || snapshot.Orders == null || snapshot.TestMappings == null ||
-            snapshot.Orders.Any(o => o.SchemaVersion != 1 || o.Version < 1 || OrderContractValidation.Validate(o.Order).Count > 0 ||
+            snapshot.Orders.Any(o => o.SchemaVersion != 1 || o.IsCancelled && o.IsCompleted || o.Version < 1 || OrderContractValidation.Validate(o.Order).Count > 0 ||
                 o.Order.ConsumerInstrumentId != snapshot.ConsumerInstrumentId || o.SourceId != snapshot.SourceId) ||
             snapshot.Orders.GroupBy(o => o.Order.Id).Any(g => g.Count() > 1) ||
             snapshot.TestMappings.Any(m => m.ConsumerInstrumentId != snapshot.ConsumerInstrumentId || m.TestId == Guid.Empty || string.IsNullOrWhiteSpace(m.InstrumentTestCode)) ||
@@ -116,7 +117,8 @@ public sealed class AssignmentStore(InstrumentJournal journal, Lazy<Task<IConnec
                     previous.Version <= state.BaseVersions.GetValueOrDefault(incoming.Order.Id)))
                     throw new InvalidOperationException("Assignment snapshot attempts to change source or roll back a known revision.");
                 if (previous != null && previous.Version == incoming.Version &&
-                    (previous.IsCancelled != incoming.IsCancelled || JsonSerializer.Serialize(previous.Order, LimJson.Options) != JsonSerializer.Serialize(incoming.Order, LimJson.Options)))
+                    (previous.IsCancelled != incoming.IsCancelled || previous.IsCompleted != incoming.IsCompleted ||
+                     JsonSerializer.Serialize(previous.Order, LimJson.Options) != JsonSerializer.Serialize(incoming.Order, LimJson.Options)))
                     throw new InvalidOperationException("Conflicting assignment snapshot.");
             }
             // Обновления, пришедшие после запроса, имеют приоритет над более старым снимком.

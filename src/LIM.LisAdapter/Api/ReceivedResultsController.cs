@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LIM.LisAdapter.Persistence;
+using LIM.LisAdapter.Application;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -12,7 +13,7 @@ public sealed record AcceptResultsRequest(IReadOnlyList<Guid> ResultIds);
 [ApiController]
 [Route("api/v1/received-results")]
 public sealed class ReceivedResultsController(AdapterDbContext db, IOptions<AdapterApiOptions> options,
-    TimeProvider clock) : ControllerBase
+    TimeProvider clock, ReceptionService reception) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Get(long after = 0, int limit = 100, CancellationToken ct = default)
@@ -28,9 +29,52 @@ public sealed class ReceivedResultsController(AdapterDbContext db, IOptions<Adap
             Items = entries.Select(x => new
             {
                 x.Id, x.Cursor, x.StoredAt, x.ProcessingState, x.AcceptedByLisAt,
+                x.OrderId, x.SpecimenId, x.OrderVersion, x.OrderedTestId, x.TestId, x.LisTestId, x.MatchReason,
                 Data = JsonSerializer.Deserialize<JsonElement>(x.Payload)
             })
         });
+    }
+
+    [HttpGet("changes")]
+    public async Task<IActionResult> GetChanges(long after = 0, int limit = 100, CancellationToken ct = default)
+    {
+        if (after < 0 || limit is < 1 or > 1000) return BadRequest();
+        var instruments = options.Value.AllowedInstrumentIds;
+        var entries = await (from change in db.ResultMatchChanges.AsNoTracking()
+            join result in db.TestResults.AsNoTracking() on change.ResultId equals result.Id
+            where change.Cursor > after && instruments.Contains(change.ConsumerInstrumentId)
+            orderby change.Cursor
+            select new { Change = change, result.Payload, result.AcceptedByLisAt }).Take(limit).ToListAsync(ct);
+        return Ok(new
+        {
+            NextCursor = entries.Count == 0 ? after : entries[^1].Change.Cursor,
+            Items = entries.Select(x => new
+            {
+                x.Change.Cursor, x.Change.ResultId, x.Change.ConsumerInstrumentId, x.Change.ChangedAt,
+                x.Change.ProcessingState, x.Change.MatchReason, x.Change.OrderId, x.Change.SpecimenId, x.Change.OrderVersion,
+                x.Change.OrderedTestId, x.Change.TestId, x.Change.LisTestId, x.AcceptedByLisAt,
+                Data = JsonSerializer.Deserialize<JsonElement>(x.Payload)
+            })
+        });
+    }
+
+    [HttpPost("{id:guid}/rematch")]
+    public async Task<IActionResult> Rematch(Guid id, CancellationToken ct)
+    {
+        return await reception.RematchAsync(id, options.Value.AllowedInstrumentIds, ct) ? NoContent() : NotFound();
+    }
+
+    [HttpPost("{id:guid}/match")]
+    public async Task<IActionResult> Match(Guid id, ManualResultMatchRequest request, CancellationToken ct)
+    {
+        var status = await reception.MatchManuallyAsync(id, request, options.Value.AllowedInstrumentIds, ct);
+        return status switch
+        {
+            "Matched" => NoContent(),
+            "NotFound" => NotFound(),
+            "Conflict" => Conflict(),
+            _ => BadRequest("Выбранное назначение не соответствует исходному штрихкоду и коду анализа.")
+        };
     }
 
     [HttpGet("unmatched")]
@@ -46,7 +90,7 @@ public sealed class ReceivedResultsController(AdapterDbContext db, IOptions<Adap
             NextCursor = entries.Count == 0 ? after : entries[^1].Cursor,
             Items = entries.Select(x => new
             {
-                x.Id, x.Cursor, x.StoredAt, x.ProcessingState, x.ConsumerInstrumentId,
+                x.Id, x.Cursor, x.StoredAt, x.ProcessingState, x.ConsumerInstrumentId, x.MatchReason,
                 Data = JsonSerializer.Deserialize<JsonElement>(x.Payload)
             })
         });

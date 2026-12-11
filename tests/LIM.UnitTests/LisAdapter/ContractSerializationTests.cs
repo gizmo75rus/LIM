@@ -23,6 +23,27 @@ public sealed class ContractSerializationTests
         Assert.Equal(order.Tests[0].Id, contract.Tests[0].Id);
         Assert.Equal("000123", contract.Specimen.Barcode);
         Assert.Null(contract.PatientContext.Age);
+        Assert.Equal(order.Specimen.CollectedAt, restored.Specimen.CollectedAt);
+    }
+
+    [Theory]
+    [InlineData("2026-01-15T10:30:00Z")]
+    [InlineData("2026-01-15T10:30:00+03:00")]
+    public void Specimen_CollectionTimeWithOffset_RoundTrips(string time)
+    {
+        var specimen = JsonSerializer.Deserialize<SpecimenData>($$"""{"barcode":"000123","biomaterialType":1,"collectedAt":"{{time}}"}""", JsonDefaults.Options)!;
+        Assert.Equal(DateTimeOffset.Parse(time), specimen.CollectedAt);
+        var copy = JsonSerializer.Deserialize<SpecimenData>(JsonSerializer.Serialize(specimen, JsonDefaults.Options), JsonDefaults.Options)!;
+        Assert.Equal(specimen.CollectedAt, copy.CollectedAt);
+        Assert.Equal(specimen.CollectedAt!.Value.Offset, copy.CollectedAt!.Value.Offset);
+    }
+
+    [Theory]
+    [InlineData("2026-01-15T10:30:00")]
+    [InlineData("2026-01-15")]
+    public void Specimen_CollectionTimeWithoutOffset_IsRejected(string time)
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SpecimenData>($$"""{"barcode":"000123","collectedAt":"{{time}}"}""", JsonDefaults.Options));
     }
 
     [Fact]

@@ -10,6 +10,12 @@ public sealed class ReceivedTestResultEntity
     public DateTimeOffset StoredAt { get; set; }
     public DateTimeOffset? AcceptedByLisAt { get; set; }
     public Guid? OrderId { get; set; }
+    public Guid? SpecimenId { get; set; }
     public int? ResearchId { get; set; }
+    public int? OrderVersion { get; set; }
+    public Guid? OrderedTestId { get; set; }
+    public Guid? TestId { get; set; }
+    public string? LisTestId { get; set; }
+    public string? MatchReason { get; set; }
     public string ProcessingState { get; set; } = "Pending";
 }

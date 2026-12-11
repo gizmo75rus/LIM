@@ -28,6 +28,7 @@
       <ProjectReference Include="..\..\src\LIM.LisAdapter\LIM.LisAdapter.csproj" />
       <ProjectReference Include="..\..\src\LIM.ConnectorHost\LIM.ConnectorHost.csproj" />
       <ProjectReference Include="..\..\src\LIM.ConnectionManagerAdapter\LIM.ConnectionManagerAdapter.csproj" />
+      <ProjectReference Include="..\..\src\LIM.WebApi\LIM.WebApi.csproj" />
     </ItemGroup>
 
     <ItemGroup>

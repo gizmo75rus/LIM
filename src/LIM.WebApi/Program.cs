@@ -8,6 +8,7 @@ using LIM.Infrastructure;
 using LIM.Infrastructure.ServiceConfiguration;
 using LIM.WebApp.Filters;
 using LIM.WebApp.ServiceConfigurations;
+using LIM.WebApp.Services;
 
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,6 +17,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddLogging();
 LIM.Infrastructure.Serilog.LoggerHelper.AddLogger("LIM.WebApp");
 builder.Services.AddControllers();
+builder.Services.AddScoped<TestConfigurationRequestProcessor>();
+builder.Services.AddHostedService<TestConfigurationMessagingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddVersioning();

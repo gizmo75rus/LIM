@@ -42,6 +42,7 @@ public sealed class OutboxSender(IServiceScopeFactory scopes, AdapterBus bus, IO
                 nameof(OrderChanged) => JsonSerializer.Deserialize<OrderChanged>(entry.Payload, JsonDefaults.Options)!,
                 nameof(ExportResultData) => JsonSerializer.Deserialize<ExportResultData>(entry.Payload, JsonDefaults.Options)!,
                 nameof(AssignmentSnapshot) => JsonSerializer.Deserialize<AssignmentSnapshot>(entry.Payload, JsonDefaults.Options)!,
+                nameof(InstrumentTestConfigurationRequest) => JsonSerializer.Deserialize<InstrumentTestConfigurationRequest>(entry.Payload, JsonDefaults.Options)!,
                 _ => throw new InvalidOperationException("Unsupported Outbox message kind.")
             };
             await bus.Delivery.SendAsync(bus.Current, entry.DestinationQueue ?? options.Value.ConnectorHostQueue, message, entry.Id);

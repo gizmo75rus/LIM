@@ -28,6 +28,11 @@ public sealed class AdapterModelTests
         Assert.Contains(db.Model.FindEntityType(typeof(StoredOrder))!.GetIndexes(),
             index => index.Properties.Select(property => property.Name).SequenceEqual(new[] { "SourceId", "ConsumerInstrumentId" }));
         Assert.Contains("inbox", schema);
+        Assert.Contains("specimens", schema);
+        Assert.Contains("result_match_changes", schema);
+        Assert.Contains("\"IsCancelled\" = FALSE AND \"IsCompleted\" = FALSE", schema);
+        Assert.Equal("specimens", db.Model.FindEntityType(typeof(StoredSpecimen))!.GetTableName());
+        Assert.Equal("result_match_changes", db.Model.FindEntityType(typeof(ResultMatchChange))!.GetTableName());
         Assert.DoesNotContain("AspNetUsers", schema);
     }
 }

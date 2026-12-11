@@ -29,16 +29,16 @@ public class ResearchConfiguration : IEntityTypeConfiguration<Research>
         builder.HasIndex(x => new { x.ConsumerInstrumentId, x.TestId })
             .IsUnique();
 
-        // FK → TestCatalog (cascade delete)
+        // Справочник прибора сохраняет ссылку на мастер-каталог и историю настройки.
         builder.HasOne(x => x.TestCatalog)
             .WithMany()
             .HasForeignKey(x => x.TestId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
 
-        // FK → ConsumerInstrument (set null)
+        // ConsumerInstrumentId обязателен; удаление прибора с настройками запрещено.
         builder.HasOne(x => x.ConsumerDevice)
             .WithMany(x => x.Researchs)
             .HasForeignKey(x => x.ConsumerInstrumentId)
-            .OnDelete(DeleteBehavior.SetNull);
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

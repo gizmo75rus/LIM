@@ -8,6 +8,8 @@ namespace LIM.ApplicationCore.Models;
 /// </summary>
 public class ConsumerInstrument : JournaledEntity<Guid>
 {
+    /// <summary>Метка версии набора тестов установленного прибора.</summary>
+    public Guid TestConfigurationVersion { get; set; } = Guid.NewGuid();
     public int? ConsumerId { get; set; }
     public int? InstrumentId { get; set; }
     

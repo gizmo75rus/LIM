@@ -18,6 +18,7 @@ public sealed class BrokerOptions
     public string InputQueue { get; set; } = "lim.lis-adapter";
     public string RawInputQueue { get; set; } = "lim.lis-adapter.raw";
     public string ConnectorHostQueue { get; set; } = "lim.connector-host";
+    public string TestConfigurationGatewayQueue { get; set; } = "lim.connection-manager-adapter";
     public string ExchangeName { get; set; } = "lim.direct";
     public string ExchangeTopicName { get; set; } = "lim.topic";
 }
@@ -58,6 +59,11 @@ public sealed class RebusService(IServiceScopeFactory scopes, IOptions<BrokerOpt
                     activator.Handle<ReceivedOrder>((_, context, message) => ReceiveAsync(message, context, ct));
                     activator.Handle<ProtocolRecordData>((_, context, message) => ReceiveAsync(message, context, ct));
                     activator.Handle<ExportDeliveryCompleted>((_, context, message) => ReceiveAsync(message, context, ct));
+                    activator.Handle<InstrumentTestConfigurationResponse>(async (_, message) =>
+                    {
+                        await using var scope = scopes.CreateAsyncScope();
+                        await scope.ServiceProvider.GetRequiredService<TestConfigurationService>().AcceptAsync(message, ct);
+                    });
                     activator.Handle<AssignmentSnapshotRequested>(async (bus, message) =>
                     {
                         await using var scope = scopes.CreateAsyncScope();

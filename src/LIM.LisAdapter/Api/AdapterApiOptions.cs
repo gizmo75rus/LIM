@@ -10,6 +10,10 @@ public sealed class AdapterApiOptions
     public string SourceId { get; set; } = "";
     public string ApiKey { get; set; } = "";
     public Guid[] AllowedInstrumentIds { get; set; } = Array.Empty<Guid>();
+    /// <summary>Количество календарных месяцев уникальности штрихкода.</summary>
+    public int BarcodeUniquenessMonths { get; set; } = 1;
+    /// <summary>Дополнительные дни после календарных месяцев.</summary>
+    public int BarcodeUniquenessAdditionalDays { get; set; }
 }
 
 public sealed class ApiKeyMiddleware(RequestDelegate next)

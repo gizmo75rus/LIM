@@ -10,6 +10,8 @@ namespace LIM.ApplicationCore.Models;
 /// </summary>
 public class Research : JournaledEntity<int>, IInstrumentTestMapping
 {
+    /// <summary>Тест доступен для назначения на этом приборе.</summary>
+    public bool IsEnabled { get; set; } = true;
     /// <summary>
     /// Идентификатор экземпляра прибора (простой FK, не navigation)
     /// </summary>

@@ -10,6 +10,25 @@ namespace LIM.UnitTests.ConnectorHost;
 public sealed class AssignmentStoreTests
 {
     [Fact]
+    public async Task CompletedOrder_IsNotReturnedAndLateActiveVersionCannotReviveIt()
+    {
+        using var directory = new TestDirectory();
+        using var journal = new InstrumentJournal(directory.File("journal"));
+        var store = InstrumentDataServiceTests.Assignments(journal);
+        var fixture = TestAssignments.Create(ConsumerInstrumentIds.Primary, "BAR", tests: new[] { ("1", "GLU") });
+        var original = Change(fixture.Orders[0]);
+        var request = await Request(store, journal);
+        await store.ApplyAsync(new AssignmentSnapshot
+        {
+            SourceId = "lis", ConsumerInstrumentId = ConsumerInstrumentIds.Primary, RequestId = request.Id,
+            Orders = new[] { original }, TestMappings = fixture.TestMappings
+        });
+        await store.ApplyAsync(new OrderChanged { Id = Guid.NewGuid(), SourceId = "lis", Order = original.Order, Version = 2, IsCompleted = true });
+        await store.ApplyAsync(original);
+        Assert.Empty((await store.ReadAsync(ConsumerInstrumentIds.Primary, "BAR", default)).Orders);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.ApplyAsync(Change(original.Order, 2)));
+    }
+    [Fact]
     public async Task Read_BeforeFullSnapshot_IsNotReady_ThenFiltersExactBarcodeAndCancelledOrders()
     {
         using var directory = new TestDirectory();
